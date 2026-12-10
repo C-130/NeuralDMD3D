@@ -1,0 +1,11 @@
+.env
+.env.*
+.qodo
+.github
+.idea
+.vscode
+.DS_Store
+data/
+results/
+training*/
+wandb/
