@@ -24,7 +24,7 @@ PROJECT_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(f"{PROJECT_DIR}/.env")
 random_seed = 254
 case_names = ["orbiting_hs", "shearing_hs", "2_orbiting_hs"]
-sparsities = [1.0, 0.8, 0.6, 0.4, 0.2]
+sparsities = [1.0, 0.8, 0.5, 0.2]
 data_parameter_case1 = {
     "resolution": 64,
     "frames": 128,
@@ -63,7 +63,7 @@ hyperparameters = {
     "random_seed": random_seed,
     "rank": 60,
     "hidden_size": 512,
-    "hidden_layers": 6,
+    "hidden_layers": 8,
     "num_frequencies": 6,
     "temporal_latent_dim": 32,
     "temporal_hidden": 64,
@@ -200,10 +200,10 @@ if __name__ == "__main__":
             train_times = coords[chosen_time_idx]
             train_fields = fields[chosen_time_idx[:, None], chosen_spatial_idx]
         train_data = (jnp.array(train_coords), jnp.array(train_times), jnp.array(train_fields))
-        epochs = 2000
+        epochs = 400
         resume = False
         epoch_start = 0
-        save_interval = 400
+        save_interval = 100
         eval = False
         eval_data = None
         if sparsity_num > 0:
