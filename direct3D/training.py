@@ -137,7 +137,7 @@ def train_model_wandb(
             for k in eval_metrics:
                 run.define_metric(f"eval/{k}", step_metric="epoch")
         for epoch in range(epoch_start + 1, epoch_start + epochs + 1):
-            print(f"[Epoch {epoch}], Learning rate = {scheduler.get_lr():.4e}\n", flush=True)
+            print(f"[Epoch {epoch}, learning_rate = {scheduler.get_lr():.4e}]\n", flush=True)
             count = 0
             epoch_log = {"epoch": epoch}
             epoch_train_metrics = {k: 0.0 for k in train_metrics}
@@ -293,7 +293,7 @@ def train_model_local(
         eval_metrics = train_metrics.copy()
         eval_metrics.append(psnr)
     for epoch in range(epoch_start + 1, epoch_start + epochs + 1):
-        print(f"[Epoch {epoch}]\n", flush=True)
+        print(f"[Epoch {epoch}, learning_rate = {scheduler.get_lr()}]\n", flush=True)
         count = 0
         epoch_log = {"epoch": epoch}
         epoch_train_metrics = {k: 0.0 for k in train_metrics}
