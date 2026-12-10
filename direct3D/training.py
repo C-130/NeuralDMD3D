@@ -206,6 +206,7 @@ def train_model_wandb(
                 eqx.tree_serialise_leaves(f"{root_dir}/{case_name}/best_model.eqx", best_model)
                 # write_json(f"{root_dir}/{case_name}/summary.json", to_builtin(run.summary))
             if epoch % save_interval == 0:
+                os.makedirs(f"{root_dir}/{case_name}/epoch_{epoch}", exist_ok=True)
                 eqx.tree_serialise_leaves(f"{root_dir}/{case_name}/epoch_{epoch}/model.eqx", model)
                 eqx.tree_serialise_leaves(f"{root_dir}/{case_name}/epoch_{epoch}/optimizer.eqx", opt_state)
                 aux_state = { "key": key, "scheduler": scheduler.state_dict() }
@@ -362,6 +363,7 @@ def train_model_local(
             eqx.tree_serialise_leaves(f"{root_dir}/{case_name}/best_model.eqx", best_model)
             write_json(f"{root_dir}/{case_name}/best_stats.json", best_stats)
         if epoch % save_interval == 0:
+            os.makedirs(f"{root_dir}/{case_name}/epoch_{epoch}", exist_ok=True)
             eqx.tree_serialise_leaves(f"{root_dir}/{case_name}/epoch_{epoch}/model.eqx", model)
             eqx.tree_serialise_leaves(f"{root_dir}/{case_name}/epoch_{epoch}/optimizer.eqx", opt_state)
             aux_state = { "key": key, "scheduler": scheduler.state_dict() }
