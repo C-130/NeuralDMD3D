@@ -23,6 +23,7 @@ def voxel_loss_fn(
     recon = recon.T
     rec_loss = jnp.mean((fields - recon) ** 2)
     loss = rec_loss
+    rec_loss = rec_loss * 1.0
     loss_breakdown = {"recon_loss": rec_loss}
     if beta_neg > 0:
         neg_penalty = jnp.mean(jax.nn.relu(-recon) ** 2)
@@ -32,7 +33,6 @@ def voxel_loss_fn(
         mae_loss = jnp.mean(jnp.abs(fields - recon))
         loss += beta_mae * mae_loss
         loss_breakdown["mae_loss"] = mae_loss
-    loss_breakdown["total_loss"] = loss
     if return_recon:
         return loss, loss_breakdown, recon
     else:

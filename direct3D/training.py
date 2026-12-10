@@ -25,7 +25,7 @@ def train_onestep(
     fields: jax.Array,
     beta_mae: float = 1e-2,
     beta_neg: float = 1e-2
-) -> tuple[NeuralDMD, optax.OptState, jax.Array, dict[str, jax.Array], Any]:
+) -> tuple[NeuralDMD, optax.OptState, jax.Array, dict[str, jax.Array]]:
     (loss, aux), grads = eqx.filter_value_and_grad(loss_fn, has_aux=True)(
         model, coords, times, fields, beta_mae=beta_mae, beta_neg=beta_neg
     )
@@ -35,7 +35,9 @@ def train_onestep(
         params=eqx.filter(model, eqx.is_inexact_array)
     )
     model = eqx.apply_updates(model, updates)
-    return model, opt_state, loss, aux, grads
+    # NOTE: Avoid returning `grads` from this jitted function. Some MPS builds
+    # can SIGTRAP when returning large gradient pytrees.
+    return model, opt_state, loss, aux
 
 
 def train_model_wandb(
@@ -144,7 +146,7 @@ def train_model_wandb(
                     key, subkey = jax.random.split(key)
                     noise = jax.random.normal(subkey, shape=coords.shape) * run.config["noise_scale"]
                     coords += noise
-                model, opt_state, loss, aux, grads = train_onestep(
+                model, opt_state, loss, aux = train_onestep(
                     model,
                     voxel_loss_fn,
                     optimizer,
@@ -159,11 +161,15 @@ def train_model_wandb(
                 new_count = count + cur_batch_size
                 for k in train_metrics:
                     metric_val = epoch_train_metrics[k]
-                    epoch_train_metrics[k] = (metric_val * count + float(jax.device_get(aux[k])) * cur_batch_size) / new_count
+                    if k == "total_loss":
+                        new_val = float(jax.device_get(loss))
+                    else:
+                        new_val = float(jax.device_get(aux[k]))
+                    epoch_train_metrics[k] = (metric_val * count + new_val * cur_batch_size) / new_count
                 count = new_count
             print("Training metrics:", flush=True)
             for k in train_metrics:
-                print(f"{k}: {epoch_train_metrics[k]:.4f}", flush=True)
+                print(f"{k}: {epoch_train_metrics[k]:.4e}", flush=True)
                 epoch_log[f"train/{k}"] = epoch_train_metrics[k]
             print("\n", flush=True)
             if eval:
@@ -181,11 +187,13 @@ def train_model_wandb(
                     if k == "psnr":
                         psnr_val = psnr(eval_fields_normalized, eval_recon)
                         epoch_eval_metrics[k] = float(jax.device_get(psnr_val))
+                    elif k == "total_loss":
+                        epoch_eval_metrics[k] = float(jax.device_get(eval_loss))
                     else:
                         epoch_eval_metrics[k] = float(jax.device_get(eval_aux[k]))
                 print("Evaluation metrics:", flush=True)
                 for k in eval_metrics:
-                    print(f"{k}: {epoch_eval_metrics[k]:.4f}", flush=True)
+                    print(f"{k}: {epoch_eval_metrics[k]:.4e}", flush=True)
                     epoch_log[f"eval/{k}"] = epoch_eval_metrics[k]
                 print("/n", flush=True)
             run.log(epoch_log, step=epoch)
@@ -294,7 +302,7 @@ def train_model_local(
                 key, subkey = jax.random.split(key)
                 noise = jax.random.normal(subkey, shape=coords.shape) * hyperparams["noise_scale"]
                 coords += noise
-            model, opt_state, loss, aux, grads = train_onestep(
+            model, opt_state, loss, aux = train_onestep(
                 model,
                 voxel_loss_fn,
                 optimizer,
@@ -309,11 +317,15 @@ def train_model_local(
             new_count = count + cur_batch_size
             for k in train_metrics:
                 metric_val = epoch_train_metrics[k]
-                epoch_train_metrics[k] = (metric_val * count + float(jax.device_get(aux[k])) * cur_batch_size) / new_count
+                if k == "total_loss":
+                    new_val = float(jax.device_get(loss))
+                else:
+                    new_val = float(jax.device_get(aux[k]))
+                epoch_train_metrics[k] = (metric_val * count + new_val * cur_batch_size) / new_count
             count = new_count
         print("Training metrics:", flush=True)
         for k in train_metrics:
-            print(f"{k}: {epoch_train_metrics[k]}", flush=True)
+            print(f"{k}: {epoch_train_metrics[k]:.4e}", flush=True)
             epoch_log[f"train/{k}"] = epoch_train_metrics[k]
         print("\n", flush=True)
         if eval:
@@ -331,11 +343,13 @@ def train_model_local(
                 if k == "psnr":
                     psnr_val = psnr(eval_fields_normalized, eval_recon)
                     epoch_eval_metrics[k] = float(jax.device_get(psnr_val))
+                elif k == "total_loss":
+                    epoch_eval_metrics[k] = float(jax.device_get(eval_loss))
                 else:
                     epoch_eval_metrics[k] = float(jax.device_get(eval_aux[k]))
             print("Evaluation metrics:", flush=True)
             for k in eval_metrics:
-                print(f"{k}: {epoch_eval_metrics[k]}", flush=True)
+                print(f"{k}: {epoch_eval_metrics[k]:.4e}", flush=True)
                 epoch_log[f"eval/{k}"] = epoch_eval_metrics[k]
             print("/n", flush=True)
         history.append(epoch_log)
