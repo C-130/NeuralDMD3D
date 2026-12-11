@@ -134,7 +134,7 @@ def train_model_wandb(
             run.define_metric(f"train/{k}", step_metric="epoch")
         if eval:
             eval_metrics = train_metrics.copy()
-            eval_metrics.append(psnr)
+            eval_metrics.append("psnr")
             for k in eval_metrics:
                 run.define_metric(f"eval/{k}", step_metric="epoch")
         for epoch in range(epoch_start + 1, epoch_start + epochs + 1):
@@ -208,7 +208,7 @@ def train_model_wandb(
                     eval_full_recon.at[temporal_idx:temporal_idx + eval_loader.t, spatial_idx:spatial_idx + eval_loader.spatial_batch_size].set(eval_recon)
                     batch_size = min(eval_loader.t, len(eval_times) - temporal_idx) * min(eval_loader.spatial_batch_size, eval_coords.shape[0] - spatial_idx)
                     new_eval_count = eval_count + batch_size
-                    for k in range(eval_metrics):
+                    for k in eval_metrics:
                         if k == "total_loss":
                             new_val = eval_loss
                         elif k != "psnr":
@@ -323,7 +323,7 @@ def train_model_local(
         train_metrics.append("total_loss")
     if eval:
         eval_metrics = train_metrics.copy()
-        eval_metrics.append(psnr)
+        eval_metrics.append("psnr")
     for epoch in range(epoch_start + 1, epoch_start + epochs + 1):
         print(f"[Epoch {epoch}, learning_rate = {scheduler.get_lr():.4e}]\n", flush=True)
         count = 0
@@ -396,7 +396,7 @@ def train_model_local(
                 eval_full_recon.at[temporal_idx:temporal_idx + eval_loader.t, spatial_idx:spatial_idx + eval_loader.spatial_batch_size].set(eval_recon)
                 batch_size = min(eval_loader.t, len(eval_times) - temporal_idx) * min(eval_loader.spatial_batch_size, eval_coords.shape[0] - spatial_idx)
                 new_eval_count = eval_count + batch_size
-                for k in range(eval_metrics):
+                for k in eval_metrics:
                     if k == "total_loss":
                         new_val = eval_loss
                     elif k != "psnr":
