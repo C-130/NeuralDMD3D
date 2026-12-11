@@ -99,11 +99,11 @@ render_setting = {
 if __name__ == "__main__":
     random.seed(random_seed)
     np.random.seed(random_seed)
-    case_num = 0
+    case_num = 1
     sparsity_num = 0
-    generate_data = False
-    train = True
-    visualize_generated = False
+    generate_data = True
+    train = False
+    visualize_generated = True
     visualize_results = False
     if generate_data:
         if case_num == 0:
