@@ -198,7 +198,7 @@ if __name__ == "__main__":
             chosen_time_idx = np.random.choice(t, chosen_t, replace=False)
             chosen_spatial_idx = np.random.choice(n, chosen_n, replace=False)
             train_coords = coords[chosen_spatial_idx]
-            train_times = coords[chosen_time_idx]
+            train_times = times[chosen_time_idx]
             train_fields = fields[chosen_time_idx[:, None], chosen_spatial_idx]
         train_data = (jnp.array(train_coords), jnp.array(train_times), jnp.array(train_fields))
         epochs = 400
