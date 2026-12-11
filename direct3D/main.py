@@ -100,10 +100,10 @@ if __name__ == "__main__":
     random.seed(random_seed)
     np.random.seed(random_seed)
     case_num = 1
-    sparsity_num = 0
-    generate_data = True
-    train = False
-    visualize_generated = True
+    sparsity_num = 1
+    generate_data = False
+    train = True
+    visualize_generated = False
     visualize_results = False
     if generate_data:
         if case_num == 0:
@@ -200,7 +200,7 @@ if __name__ == "__main__":
             train_coords = coords[chosen_spatial_idx]
             train_times = times[chosen_time_idx]
             train_fields = fields[chosen_time_idx[:, None], chosen_spatial_idx]
-        train_data = (jnp.array(train_coords), jnp.array(train_times), jnp.array(train_fields))
+        train_data = (jnp.array(train_coords, dtype=jnp.float32), jnp.array(train_times, dtype=jnp.float32), jnp.array(train_fields, dtype=jnp.float32))
         epochs = 400
         resume = False
         epoch_start = 0
@@ -209,7 +209,7 @@ if __name__ == "__main__":
         eval_data = None
         if sparsity_num > 0:
             eval = True
-            eval_data = (coords, times, fields)
+            eval_data = (jnp.array(coords, dtype=jnp.float32), jnp.array(times, jnp.float32), jnp.array(fields, jnp.float32))
         if use_wandb:
             wandb_settings = {
                 "entity": "stingray-university-of-toronto",

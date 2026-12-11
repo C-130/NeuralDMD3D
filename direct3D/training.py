@@ -41,7 +41,7 @@ def train_onestep(
 
 
 def train_model_wandb(
-    train_data: jax.Array,
+    train_data: tuple[jax.Array, jax.Array, jax.Array],
     wandb_settings: dict[str, Any],
     case_name: str,
     resume: bool,
@@ -49,7 +49,7 @@ def train_model_wandb(
     epoch_start: int,
     save_interval: int,
     eval: bool = False,
-    eval_data: Optional[jax.Array] = None,
+    eval_data: Optional[tuple[jax.Array, jax.Array, jax.Array]] = None,
     hyperparams: Optional[dict[str, Any]] = None,
     root_dir: str = "."
 ) -> tuple[NeuralDMD]:
@@ -221,7 +221,7 @@ def train_model_wandb(
                 for k in eval_metrics:
                     print(f"{k}: {epoch_eval_metrics[k]:.4e}", flush=True)
                     epoch_log[f"eval/{k}"] = epoch_eval_metrics[k]
-                print("/n", flush=True)
+                print("\n", flush=True)
             run.log(epoch_log, step=epoch)
             if epoch_train_metrics["recon_loss"] < best_recon:
                 print("Saving best state...", flush=True)
@@ -245,14 +245,14 @@ def train_model_wandb(
 
 
 def train_model_local(
-    train_data: jax.Array,
+    train_data: tuple[jax.Array, jax.Array, jax.Array],
     case_name: str,
     resume: bool,
     epochs: int,
     epoch_start: int,
     save_interval: int,
     eval: bool = False,
-    eval_data: Optional[jax.Array] = None,
+    eval_data: Optional[tuple[jax.Array, jax.Array, jax.Array]] = None,
     hyperparams: Optional[dict[str, Any]] = None,
     root_dir: str = "."
 ) -> NeuralDMD:
@@ -409,7 +409,7 @@ def train_model_local(
             for k in eval_metrics:
                 print(f"{k}: {epoch_eval_metrics[k]:.4e}", flush=True)
                 epoch_log[f"eval/{k}"] = epoch_eval_metrics[k]
-            print("/n", flush=True)
+            print("\n", flush=True)
         history.append(epoch_log)
         if epoch_train_metrics["recon_loss"] < best_recon:
             print("Saving best state...", flush=True)
