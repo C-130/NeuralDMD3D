@@ -148,14 +148,14 @@ def render_rays_jit(
     rays_rgb: jax.Array,
     rays_sigma: jax.Array
 ) -> tuple[jax.Array, jax.Array]:
-    dists = jnp.sqrt(jnp.sum((rays[:, :, 1:] - rays[:, :, :-1]) ** 2, axis=-1, keepdims=False)) # (W, H, n_samples)
-    p = jnp.exp(-dists * rays_sigma) # (W, H, n_samples)
-    alpha = 1.0 - p # (W, H, n_samples)
-    transmittance = jnp.concat([jnp.ones(alpha.shape[:-1] + (1,), dtype=jnp.float32), jnp.cumprod(p, axis=-1)], axis=-1) # (W, H, n_samples + 1)
-    rendered_imgs = jnp.sum(alpha[:, :, :, None] * transmittance[:, :, :-1, None] * rays_rgb, axis=-2) # (W, H, 3)
-    opacities = 1.0 - transmittance[:, :, -1] # (W, H)
-    rendered_imgs = jnp.flip(jnp.swapaxes(rendered_imgs, 0, 1), axis=0) # (H, W, 3)
-    opacities = jnp.flip(jnp.swapaxes(opacities, 0, 1), axis=0) # (H, W)
+    dists = jnp.sqrt(jnp.sum((rays[:, :, 1:] - rays[:, :, :-1]) ** 2, axis=-1, keepdims=False)) # ([batch], W, H, n_samples)
+    p = jnp.exp(-dists * rays_sigma) # ([batch], W, H, n_samples)
+    alpha = 1.0 - p # ([batch], W, H, n_samples)
+    transmittance = jnp.concat([jnp.ones(alpha.shape[:-1] + (1,), dtype=jnp.float32), jnp.cumprod(p, axis=-1)], axis=-1) # ([batch], W, H, n_samples + 1)
+    rendered_imgs = jnp.sum(alpha[..., None] * transmittance[..., :-1, None] * rays_rgb, axis=-2, keepdims=False) # ([batch], W, H, 3)
+    opacities = 1.0 - transmittance[..., -1] # ([batch], W, H)
+    rendered_imgs = jnp.flip(jnp.swapaxes(rendered_imgs, -3, -2), axis=-3) # ([batch], H, W, 3)
+    opacities = jnp.flip(jnp.swapaxes(opacities, -2, -3), axis=-2) # ([batch], H, W)
     return rendered_imgs, opacities
 
 
@@ -324,18 +324,19 @@ def volumetric_render(
     rays_rgb = jnp.array(rays_rgb, dtype=jnp.float32)
     rays_sigma = jnp.array(rays_sigma, dtype=jnp.float32)
     print("Tracing rays.", flush=True)
-    if len(rays_sigma.shape) == 3:
-        rendered_imgs, opacities = render_rays_jit(rays, rays_rgb, rays_sigma) # (H, W, 3), (H, W)
-    else:
-        rendered_imgs, opacities = [], []
-        for idx in range(rays_sigma.shape[0]):
-            # `rays` has shape (W, H, n_samples + 1, 3) and does NOT have a batch dimension.
-            # In batched mode only `rays_rgb`/`rays_sigma` are batched, so keep `rays` intact.
-            rendered_img, opacity = render_rays_jit(rays, rays_rgb[idx], rays_sigma[idx])
-            rendered_imgs.append(rendered_img)
-            opacities.append(opacity)
-        rendered_imgs = jnp.stack(rendered_imgs, axis=0)
-        opacities = jnp.stack(opacities, axis=0)
+    # if len(rays_sigma.shape) == 3:
+    #     rendered_imgs, opacities = render_rays_jit(rays, rays_rgb, rays_sigma) # (H, W, 3), (H, W)
+    # else:
+    #     rendered_imgs, opacities = [], []
+    #     for idx in range(rays_sigma.shape[0]):
+    #         # `rays` has shape (W, H, n_samples + 1, 3) and does NOT have a batch dimension.
+    #         # In batched mode only `rays_rgb`/`rays_sigma` are batched, so keep `rays` intact.
+    #         rendered_img, opacity = render_rays_jit(rays, rays_rgb[idx], rays_sigma[idx])
+    #         rendered_imgs.append(rendered_img)
+    #         opacities.append(opacity)
+    #     rendered_imgs = jnp.stack(rendered_imgs, axis=0)
+    #     opacities = jnp.stack(opacities, axis=0)
+    rendered_imgs, opacities = render_rays_jit(rays, rays_rgb, rays_sigma)
     print("Volumetric render: Done.", flush=True)
     return rendered_imgs, opacities
 
