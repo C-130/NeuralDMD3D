@@ -109,7 +109,7 @@ def train_model_wandb(
             model = eqx.tree_deserialise_leaves(f"{root_dir}/{case_name}/epoch_{epoch_start}/model.eqx", model)
             state_dict = read_json(f"{root_dir}/{case_name}/epoch_{epoch_start}/aux_state.json")
             scheduler_state = state_dict["scheduler"]
-            key = state_dict["key"]
+            key = jax.random.wrap_key_data(state_dict["key"]["key_data"], impl=state_dict["key"]["impl"])
             scheduler = PlateauScheduler.load_state_dict(scheduler_state)
         else:
             scheduler = PlateauScheduler(initial_lr=run.config["lr"])
@@ -209,7 +209,7 @@ def train_model_wandb(
                 os.makedirs(f"{root_dir}/{case_name}/epoch_{epoch}", exist_ok=True)
                 eqx.tree_serialise_leaves(f"{root_dir}/{case_name}/epoch_{epoch}/model.eqx", model)
                 eqx.tree_serialise_leaves(f"{root_dir}/{case_name}/epoch_{epoch}/optimizer.eqx", opt_state)
-                aux_state = { "key": key, "scheduler": scheduler.state_dict() }
+                aux_state = { "key": { "key_data": np.asarray(jax.random.key_data(key)).tolist(), "impl": str(jax.random.key_impl(key)) }, "scheduler": scheduler.state_dict() }
                 write_json(f"{root_dir}/{case_name}/epoch_{epoch}/aux_state.json", aux_state)
     return best_model    
 
@@ -271,7 +271,7 @@ def train_model_local(
         model = eqx.tree_deserialise_leaves(f"{root_dir}/{case_name}/epoch_{epoch_start}/model.eqx", model)
         state_dict = read_json(f"{root_dir}/{case_name}/epoch_{epoch_start}/aux_state.json")
         scheduler_state = state_dict["scheduler"]
-        key = state_dict["key"]
+        key = jax.random.wrap_key_data(state_dict["key"]["key_data"], impl=state_dict["key"]["impl"])
         scheduler = PlateauScheduler.load_state_dict(scheduler_state)
     else:
         scheduler = PlateauScheduler(initial_lr=hyperparams["lr"])
@@ -366,6 +366,6 @@ def train_model_local(
             os.makedirs(f"{root_dir}/{case_name}/epoch_{epoch}", exist_ok=True)
             eqx.tree_serialise_leaves(f"{root_dir}/{case_name}/epoch_{epoch}/model.eqx", model)
             eqx.tree_serialise_leaves(f"{root_dir}/{case_name}/epoch_{epoch}/optimizer.eqx", opt_state)
-            aux_state = { "key": key, "scheduler": scheduler.state_dict() }
+            aux_state = { "key": { "key_data": np.asarray(jax.random.key_data(key)).tolist(), "impl": str(jax.random.key_impl(key)) }, "scheduler": scheduler.state_dict() }
             write_json(f"{root_dir}/{case_name}/epoch_{epoch}/aux_state.json", aux_state)
     return best_model
