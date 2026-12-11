@@ -329,7 +329,9 @@ def volumetric_render(
     else:
         rendered_imgs, opacities = [], []
         for idx in range(rays_sigma.shape[0]):
-            rendered_img, opacity = render_rays_jit(rays[idx], rays_rgb[idx], rays_sigma[idx])
+            # `rays` has shape (W, H, n_samples + 1, 3) and does NOT have a batch dimension.
+            # In batched mode only `rays_rgb`/`rays_sigma` are batched, so keep `rays` intact.
+            rendered_img, opacity = render_rays_jit(rays, rays_rgb[idx], rays_sigma[idx])
             rendered_imgs.append(rendered_img)
             opacities.append(opacity)
         rendered_imgs = jnp.stack(rendered_imgs, axis=0)
