@@ -20,26 +20,26 @@ def normalize(method: str, fields: jax.Array, known_norm: Optional[dict[str, flo
     eps = 1e-9
     if method == "L1":
         if known_norm is not None:
-            norm_l1 = known_norm["norm"]
+            norm_l1 = known_norm["norm_l1"]
         else:
             norm_l1 = jnp.mean(jnp.abs(fields))
         return fields / (norm_l1 + eps), {"norm_l1": jax.device_get(norm_l1).item()}
     if method == "L2":
         if known_norm is not None:
-            norm_l2 = known_norm["norm"]
+            norm_l2 = known_norm["norm_l2"]
         else:
             norm_l2 = jnp.sqrt(jnp.mean(fields ** 2))
         return fields / (norm_l2 + eps), {"norm_l2": jax.device_get(norm_l2).item()}
     if method == "Max":
         if known_norm is not None:
-            norm_max = known_norm["norm"]
+            norm_max = known_norm["norm_max"]
         else:
             norm_max = jnp.max(jnp.abs(fields))
         return fields / (norm_max + eps), {"norm_max": jax.device_get(norm_max).item()}
     if method == "MinMax":
         if known_norm is not None:
-            norm_min = known_norm["min"]
-            norm_max = known_norm["max"]
+            norm_min = known_norm["norm_min"]
+            norm_max = known_norm["norm_max"]
         else:
             norm_min = jnp.min(fields)
             norm_max = jnp.max(fields)
