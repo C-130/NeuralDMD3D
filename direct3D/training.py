@@ -198,14 +198,14 @@ def train_model_wandb(
                         model,
                         coords,
                         times * run.config["time_scale"],
-                        eval_fields_normalized,
+                        fields,
                         beta_mae=run.config["beta_mae"],
                         beta_neg=run.config["beta_neg"],
                         return_recon=True
                     )
                     temporal_idx = eval_loader.t * (i // eval_loader.spatial_batches)
                     spatial_idx = eval_loader.spatial_batch_size * (i % eval_loader.spatial_batches)
-                    eval_full_recon[temporal_idx:temporal_idx + eval_loader.t, spatial_idx:spatial_idx + eval_loader.spatial_batch_size] = eval_recon
+                    eval_full_recon.at[temporal_idx:temporal_idx + eval_loader.t, spatial_idx:spatial_idx + eval_loader.spatial_batch_size].set(eval_recon)
                     batch_size = min(eval_loader.t, len(eval_times) - temporal_idx) * min(eval_loader.spatial_batch_size, eval_coords.shape[0] - spatial_idx)
                     new_eval_count = eval_count + batch_size
                     for k in range(eval_metrics):
@@ -386,14 +386,14 @@ def train_model_local(
                     model,
                     coords,
                     times * hyperparams["time_scale"],
-                    eval_fields_normalized,
+                    fields,
                     beta_mae=hyperparams["beta_mae"],
                     beta_neg=hyperparams["beta_neg"],
                     return_recon=True
                 )
                 temporal_idx = eval_loader.t * (i // eval_loader.spatial_batches)
                 spatial_idx = eval_loader.spatial_batch_size * (i % eval_loader.spatial_batches)
-                eval_full_recon[temporal_idx:temporal_idx + eval_loader.t, spatial_idx:spatial_idx + eval_loader.spatial_batch_size] = eval_recon
+                eval_full_recon.at[temporal_idx:temporal_idx + eval_loader.t, spatial_idx:spatial_idx + eval_loader.spatial_batch_size].set(eval_recon)
                 batch_size = min(eval_loader.t, len(eval_times) - temporal_idx) * min(eval_loader.spatial_batch_size, eval_coords.shape[0] - spatial_idx)
                 new_eval_count = eval_count + batch_size
                 for k in range(eval_metrics):
