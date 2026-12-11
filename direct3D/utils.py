@@ -49,13 +49,13 @@ def normalize(method: str, fields: jax.Array, known_norm: Optional[dict[str, flo
 
 def denormalize(norm_info: dict, fields: jax.Array) -> jax.Array:
     if norm_info["method"] == "L1":
-        return fields * norm_info["norm"]
+        return fields * norm_info["norm_l1"]
     if norm_info["method"] == "L2":
-        return fields * norm_info["norm"]
+        return fields * norm_info["norm_l2"]
     if norm_info["method"] == "Max":
-        return fields * norm_info["norm"]
+        return fields * norm_info["norm_max"]
     if norm_info["method"] == "MinMax":
-        return fields * (norm_info["max"] - norm_info["min"]) + norm_info["min"]
+        return fields * (norm_info["norm_max"] - norm_info["norm_min"]) + norm_info["norm_min"]
     return fields
 
 
