@@ -71,6 +71,7 @@ hyperparameters = {
     "use_b": True,
     "time_scale": 320,
     "batch_size": 4096,
+    "eval_batch_size": 16384,
     "time_fraction": 0.25,
     "norm_method": "Max",
     "beta_mae": 0.0,

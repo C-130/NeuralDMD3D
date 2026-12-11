@@ -5,7 +5,7 @@ from typing import Callable, Optional, Any
 from neuraldmd import NeuralDMD
 import optax
 import equinox as eqx
-from dataloader import Dataloader
+from dataloader import Dataloader, EvalLoader
 from scheduler import PlateauScheduler
 import os
 import wandb
@@ -99,6 +99,7 @@ def train_model_wandb(
         if eval:
             eval_coords, eval_times, eval_fields = eval_data
             eval_fields_normalized, _ = normalize(run.config["norm_method"], eval_fields, train_norm_info)
+            eval_loader = EvalLoader(eval_coords, eval_times, eval_fields_normalized, spatial_batch_size=run.config["eval_batch_size"])
         run.summary["norm_info"] = train_norm_info
         best_model = None
         best_recon = float("inf")
@@ -174,23 +175,48 @@ def train_model_wandb(
             print("\n", flush=True)
             if eval:
                 epoch_eval_metrics = {metric: 0.0 for metric in eval_metrics}
-                eval_loss, eval_aux, eval_recon = voxel_loss_fn(
-                    model,
-                    eval_coords,
-                    eval_times * run.config["time_scale"],
-                    eval_fields_normalized,
-                    beta_mae=run.config["beta_mae"],
-                    beta_neg=run.config["beta_neg"],
-                    return_recon=True
-                )
-                for k in eval_metrics:
-                    if k == "psnr":
-                        psnr_val = psnr(eval_fields_normalized, eval_recon)
-                        epoch_eval_metrics[k] = float(jax.device_get(psnr_val))
-                    elif k == "total_loss":
-                        epoch_eval_metrics[k] = float(jax.device_get(eval_loss))
-                    else:
-                        epoch_eval_metrics[k] = float(jax.device_get(eval_aux[k]))
+                # eval_loss, eval_aux, eval_recon = voxel_loss_fn(
+                #     model,
+                #     eval_coords,
+                #     eval_times * run.config["time_scale"],
+                #     eval_fields_normalized,
+                #     beta_mae=run.config["beta_mae"],
+                #     beta_neg=run.config["beta_neg"],
+                #     return_recon=True
+                # )
+                # for k in eval_metrics:
+                #     if k == "psnr":
+                #         psnr_val = psnr(eval_fields_normalized, eval_recon)
+                #         epoch_eval_metrics[k] = float(jax.device_get(psnr_val))
+                #     elif k == "total_loss":
+                #         epoch_eval_metrics[k] = float(jax.device_get(eval_loss))
+                #     else:
+                #         epoch_eval_metrics[k] = float(jax.device_get(eval_aux[k]))
+                eval_full_recon = jnp.zeros_like(eval_fields_normalized, dtype=jnp.float32)
+                for i, (coords, times, fields) in eval_loader:
+                    eval_loss, eval_aux, eval_recon = voxel_loss_fn(
+                        model,
+                        coords,
+                        times * run.config["time_scale"],
+                        eval_fields_normalized,
+                        beta_mae=run.config["beta_mae"],
+                        beta_neg=run.config["beta_neg"],
+                        return_recon=True
+                    )
+                    temporal_idx = eval_loader.t * (i // eval_loader.spatial_batches)
+                    spatial_idx = eval_loader.spatial_batch_size * (i % eval_loader.spatial_batches)
+                    eval_full_recon[temporal_idx:temporal_idx + eval_loader.t, spatial_idx:spatial_idx + eval_loader.spatial_batch_size] = eval_recon
+                    batch_size = min(eval_loader.t, len(eval_times) - temporal_idx) * min(eval_loader.spatial_batch_size, eval_coords.shape[0] - spatial_idx)
+                    new_eval_count = eval_count + batch_size
+                    for k in range(eval_metrics):
+                        if k == "total_loss":
+                            new_val = eval_loss
+                        elif k != "psnr":
+                            new_val = eval_aux[k]
+                        metric_val = epoch_eval_metrics[k]
+                        epoch_eval_metrics[k] = metric_val * (eval_count / new_eval_count) + new_val * (batch_size / new_eval_count)
+                    eval_count = new_eval_count
+                epoch_eval_metrics["psnr"] = psnr(eval_full_recon, eval_fields_normalized)
                 print("Evaluation metrics:", flush=True)
                 for k in eval_metrics:
                     print(f"{k}: {epoch_eval_metrics[k]:.4e}", flush=True)
@@ -198,6 +224,7 @@ def train_model_wandb(
                 print("/n", flush=True)
             run.log(epoch_log, step=epoch)
             if epoch_train_metrics["recon_loss"] < best_recon:
+                print("Saving best state...", flush=True)
                 best_recon = epoch_train_metrics["recon_loss"]
                 best_model = model
                 run.summary["best_epoch"] = epoch
@@ -205,12 +232,15 @@ def train_model_wandb(
                     run.summary[f"best_{k}"] = epoch_train_metrics[k]
                 eqx.tree_serialise_leaves(f"{root_dir}/{case_name}/best_model.eqx", best_model)
                 # write_json(f"{root_dir}/{case_name}/summary.json", to_builtin(run.summary))
+                print("Done.", flush=True)
             if epoch % save_interval == 0:
+                print(f"Saving epoch {epoch}...", flush=True)
                 os.makedirs(f"{root_dir}/{case_name}/epoch_{epoch}", exist_ok=True)
                 eqx.tree_serialise_leaves(f"{root_dir}/{case_name}/epoch_{epoch}/model.eqx", model)
                 eqx.tree_serialise_leaves(f"{root_dir}/{case_name}/epoch_{epoch}/optimizer.eqx", opt_state)
                 aux_state = { "key": { "key_data": np.asarray(jax.random.key_data(key)).tolist(), "impl": str(jax.random.key_impl(key)) }, "scheduler": scheduler.state_dict() }
                 write_json(f"{root_dir}/{case_name}/epoch_{epoch}/aux_state.json", aux_state)
+                print(f"Done.", flush=True)
     return best_model    
 
 
@@ -258,6 +288,7 @@ def train_model_local(
     if eval:
         eval_coords, eval_times, eval_fields = eval_data
         eval_fields_normalized, _ = normalize(hyperparams["norm_method"], eval_fields, train_norm_info)
+        eval_loader = EvalLoader(eval_coords, eval_times, eval_fields_normalized, spatial_batch_size=hyperparams["eval_batch_size"])
     best_model = None
     best_recon = float("inf")
     scheduler = None
@@ -330,24 +361,50 @@ def train_model_local(
             epoch_log[f"train/{k}"] = epoch_train_metrics[k]
         print("\n", flush=True)
         if eval:
+            eval_count = 0
             epoch_eval_metrics = {metric: 0.0 for metric in eval_metrics}
-            eval_loss, eval_aux, eval_recon = voxel_loss_fn(
-                model,
-                eval_coords,
-                eval_times * hyperparams["time_scale"],
-                eval_fields_normalized,
-                beta_mae=hyperparams["beta_mae"],
-                beta_neg=hyperparams["beta_neg"],
-                return_recon=True
-            )
-            for k in eval_metrics:
-                if k == "psnr":
-                    psnr_val = psnr(eval_fields_normalized, eval_recon)
-                    epoch_eval_metrics[k] = float(jax.device_get(psnr_val))
-                elif k == "total_loss":
-                    epoch_eval_metrics[k] = float(jax.device_get(eval_loss))
-                else:
-                    epoch_eval_metrics[k] = float(jax.device_get(eval_aux[k]))
+            # eval_loss, eval_aux, eval_recon = voxel_loss_fn(
+            #     model,
+            #     eval_coords,
+            #     eval_times * hyperparams["time_scale"],
+            #     eval_fields_normalized,
+            #     beta_mae=hyperparams["beta_mae"],
+            #     beta_neg=hyperparams["beta_neg"],
+            #     return_recon=True
+            # )
+            # for k in eval_metrics:
+            #     if k == "psnr":
+            #         psnr_val = psnr(eval_fields_normalized, eval_recon)
+            #         epoch_eval_metrics[k] = float(jax.device_get(psnr_val))
+            #     elif k == "total_loss":
+            #         epoch_eval_metrics[k] = float(jax.device_get(eval_loss))
+            #     else:
+            #         epoch_eval_metrics[k] = float(jax.device_get(eval_aux[k]))
+            eval_full_recon = jnp.zeros_like(eval_fields_normalized, dtype=jnp.float32)
+            for i, (coords, times, fields) in eval_loader:
+                eval_loss, eval_aux, eval_recon = voxel_loss_fn(
+                    model,
+                    coords,
+                    times * hyperparams["time_scale"],
+                    eval_fields_normalized,
+                    beta_mae=hyperparams["beta_mae"],
+                    beta_neg=hyperparams["beta_neg"],
+                    return_recon=True
+                )
+                temporal_idx = eval_loader.t * (i // eval_loader.spatial_batches)
+                spatial_idx = eval_loader.spatial_batch_size * (i % eval_loader.spatial_batches)
+                eval_full_recon[temporal_idx:temporal_idx + eval_loader.t, spatial_idx:spatial_idx + eval_loader.spatial_batch_size] = eval_recon
+                batch_size = min(eval_loader.t, len(eval_times) - temporal_idx) * min(eval_loader.spatial_batch_size, eval_coords.shape[0] - spatial_idx)
+                new_eval_count = eval_count + batch_size
+                for k in range(eval_metrics):
+                    if k == "total_loss":
+                        new_val = eval_loss
+                    elif k != "psnr":
+                        new_val = eval_aux[k]
+                    metric_val = epoch_eval_metrics[k]
+                    epoch_eval_metrics[k] = metric_val * (eval_count / new_eval_count) + new_val * (batch_size / new_eval_count)
+                eval_count = new_eval_count
+            epoch_eval_metrics["psnr"] = psnr(eval_full_recon, eval_fields_normalized)
             print("Evaluation metrics:", flush=True)
             for k in eval_metrics:
                 print(f"{k}: {epoch_eval_metrics[k]:.4e}", flush=True)
@@ -355,6 +412,7 @@ def train_model_local(
             print("/n", flush=True)
         history.append(epoch_log)
         if epoch_train_metrics["recon_loss"] < best_recon:
+            print("Saving best state...", flush=True)
             best_recon = epoch_train_metrics["recon_loss"]
             best_model = model
             best_stats["best_epoch"] = epoch
@@ -362,10 +420,14 @@ def train_model_local(
                 best_stats[f"best_{k}"] = epoch_train_metrics[k]
             eqx.tree_serialise_leaves(f"{root_dir}/{case_name}/best_model.eqx", best_model)
             write_json(f"{root_dir}/{case_name}/best_stats.json", best_stats)
+            print("Done.", flush=True)
         if epoch % save_interval == 0:
+            print(f"Saving epoch {epoch}...", flush=True)
             os.makedirs(f"{root_dir}/{case_name}/epoch_{epoch}", exist_ok=True)
             eqx.tree_serialise_leaves(f"{root_dir}/{case_name}/epoch_{epoch}/model.eqx", model)
             eqx.tree_serialise_leaves(f"{root_dir}/{case_name}/epoch_{epoch}/optimizer.eqx", opt_state)
             aux_state = { "key": { "key_data": np.asarray(jax.random.key_data(key)).tolist(), "impl": str(jax.random.key_impl(key)) }, "scheduler": scheduler.state_dict() }
             write_json(f"{root_dir}/{case_name}/epoch_{epoch}/aux_state.json", aux_state)
+            write_json(f"{root_dir}/{case_name}/epoch_{epoch}/history.json", history)
+            print("Done.", flush=True)
     return best_model
