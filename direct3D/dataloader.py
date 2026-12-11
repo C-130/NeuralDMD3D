@@ -82,7 +82,7 @@ class EvalLoader:
         self.t = int(times.shape[0] * time_fraction)
         assert(self.t > 0)
         self.spatial_batch_size = spatial_batch_size
-        self.spatial_batches = math.ceil(len(self.coords.shape[0]) / spatial_batch_size)
+        self.spatial_batches = math.ceil(self.coords.shape[0] / spatial_batch_size)
         self.temporal_batches = math.ceil(len(self.times) / self.t)
 
 
