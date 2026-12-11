@@ -210,13 +210,13 @@ def train_model_wandb(
                     new_eval_count = eval_count + batch_size
                     for k in eval_metrics:
                         if k == "total_loss":
-                            new_val = eval_loss
+                            new_val = float(jax.device_get(eval_loss))
                         elif k != "psnr":
-                            new_val = eval_aux[k]
+                            new_val = float(jax.device_get(eval_aux[k]))
                         metric_val = epoch_eval_metrics[k]
                         epoch_eval_metrics[k] = metric_val * (eval_count / new_eval_count) + new_val * (batch_size / new_eval_count)
                     eval_count = new_eval_count
-                epoch_eval_metrics["psnr"] = psnr(eval_full_recon, eval_fields_normalized)
+                epoch_eval_metrics["psnr"] = float(jax.device_get(psnr(eval_full_recon, eval_fields_normalized)))
                 print("Evaluation metrics:", flush=True)
                 for k in eval_metrics:
                     print(f"{k}: {epoch_eval_metrics[k]:.4e}", flush=True)
@@ -398,13 +398,13 @@ def train_model_local(
                 new_eval_count = eval_count + batch_size
                 for k in eval_metrics:
                     if k == "total_loss":
-                        new_val = eval_loss
+                        new_val = float(jax.device_get(eval_loss))
                     elif k != "psnr":
-                        new_val = eval_aux[k]
+                        new_val = float(jax.device_get(eval_aux[k]))
                     metric_val = epoch_eval_metrics[k]
                     epoch_eval_metrics[k] = metric_val * (eval_count / new_eval_count) + new_val * (batch_size / new_eval_count)
                 eval_count = new_eval_count
-            epoch_eval_metrics["psnr"] = psnr(eval_full_recon, eval_fields_normalized)
+            epoch_eval_metrics["psnr"] = float(jax.device_get(psnr(eval_full_recon, eval_fields_normalized)))
             print("Evaluation metrics:", flush=True)
             for k in eval_metrics:
                 print(f"{k}: {epoch_eval_metrics[k]:.4e}", flush=True)
