@@ -193,7 +193,7 @@ def train_model_wandb(
                 #     else:
                 #         epoch_eval_metrics[k] = float(jax.device_get(eval_aux[k]))
                 eval_full_recon = jnp.zeros_like(eval_fields_normalized, dtype=jnp.float32)
-                for i, (coords, times, fields) in eval_loader:
+                for i, (coords, times, fields) in enumerate(eval_loader):
                     eval_loss, eval_aux, eval_recon = voxel_loss_fn(
                         model,
                         coords,
@@ -381,7 +381,7 @@ def train_model_local(
             #     else:
             #         epoch_eval_metrics[k] = float(jax.device_get(eval_aux[k]))
             eval_full_recon = jnp.zeros_like(eval_fields_normalized, dtype=jnp.float32)
-            for i, (coords, times, fields) in eval_loader:
+            for i, (coords, times, fields) in enumerate(eval_loader):
                 eval_loss, eval_aux, eval_recon = voxel_loss_fn(
                     model,
                     coords,
