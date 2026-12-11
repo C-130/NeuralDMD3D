@@ -174,6 +174,7 @@ def train_model_wandb(
                 epoch_log[f"train/{k}"] = epoch_train_metrics[k]
             print("\n", flush=True)
             if eval:
+                eval_count = 0
                 epoch_eval_metrics = {metric: 0.0 for metric in eval_metrics}
                 # eval_loss, eval_aux, eval_recon = voxel_loss_fn(
                 #     model,
@@ -205,7 +206,10 @@ def train_model_wandb(
                     )
                     temporal_idx = eval_loader.t * (i // eval_loader.spatial_batches)
                     spatial_idx = eval_loader.spatial_batch_size * (i % eval_loader.spatial_batches)
-                    eval_full_recon.at[temporal_idx:temporal_idx + eval_loader.t, spatial_idx:spatial_idx + eval_loader.spatial_batch_size].set(eval_recon)
+                    eval_full_recon = eval_full_recon.at[
+                        temporal_idx:temporal_idx + eval_loader.t,
+                        spatial_idx:spatial_idx + eval_loader.spatial_batch_size,
+                    ].set(eval_recon)
                     batch_size = min(eval_loader.t, len(eval_times) - temporal_idx) * min(eval_loader.spatial_batch_size, eval_coords.shape[0] - spatial_idx)
                     new_eval_count = eval_count + batch_size
                     for k in eval_metrics:
@@ -216,7 +220,7 @@ def train_model_wandb(
                         metric_val = epoch_eval_metrics[k]
                         epoch_eval_metrics[k] = metric_val * (eval_count / new_eval_count) + new_val * (batch_size / new_eval_count)
                     eval_count = new_eval_count
-                epoch_eval_metrics["psnr"] = float(jax.device_get(psnr(eval_full_recon, eval_fields_normalized)))
+                epoch_eval_metrics["psnr"] = float(jax.device_get(psnr(eval_fields_normalized, eval_full_recon)))
                 print("Evaluation metrics:", flush=True)
                 for k in eval_metrics:
                     print(f"{k}: {epoch_eval_metrics[k]:.4e}", flush=True)
@@ -393,7 +397,10 @@ def train_model_local(
                 )
                 temporal_idx = eval_loader.t * (i // eval_loader.spatial_batches)
                 spatial_idx = eval_loader.spatial_batch_size * (i % eval_loader.spatial_batches)
-                eval_full_recon.at[temporal_idx:temporal_idx + eval_loader.t, spatial_idx:spatial_idx + eval_loader.spatial_batch_size].set(eval_recon)
+                eval_full_recon = eval_full_recon.at[
+                    temporal_idx:temporal_idx + eval_loader.t,
+                    spatial_idx:spatial_idx + eval_loader.spatial_batch_size,
+                ].set(eval_recon)
                 batch_size = min(eval_loader.t, len(eval_times) - temporal_idx) * min(eval_loader.spatial_batch_size, eval_coords.shape[0] - spatial_idx)
                 new_eval_count = eval_count + batch_size
                 for k in eval_metrics:
@@ -404,7 +411,7 @@ def train_model_local(
                     metric_val = epoch_eval_metrics[k]
                     epoch_eval_metrics[k] = metric_val * (eval_count / new_eval_count) + new_val * (batch_size / new_eval_count)
                 eval_count = new_eval_count
-            epoch_eval_metrics["psnr"] = float(jax.device_get(psnr(eval_full_recon, eval_fields_normalized)))
+            epoch_eval_metrics["psnr"] = float(jax.device_get(psnr(eval_fields_normalized, eval_full_recon)))
             print("Evaluation metrics:", flush=True)
             for k in eval_metrics:
                 print(f"{k}: {epoch_eval_metrics[k]:.4e}", flush=True)

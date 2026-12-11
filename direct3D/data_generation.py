@@ -26,11 +26,34 @@ def generate_orbiting_hs(
     orbit_axis = spherical_to_cartesian(1.0, axis_theta, axis_phi)
     rot_axis = jnp.cross(jnp.array([0.0, 0.0, 1.0]), orbit_axis)
     rot_axis_norm = jnp.linalg.norm(rot_axis)
-    if rot_axis_norm >= 1e-6:
-        rot_axis = rot_axis / rot_axis_norm
-        rot_angle = jnp.arccos(jnp.dot(jnp.array([0.0, 0.0, 1.0]), orbit_axis))
-        centers = jnp.cos(rot_angle) * centers + jnp.sin(rot_angle) * jnp.cross(rot_axis, centers) + (1 - jnp.cos(rot_angle)) * jnp.sum(rot_axis * centers, axis=-1, keepdims=True) * rot_axis
-    fields = jnp.exp(-jnp.sum((coords - centers) ** 2, axis=-1) / (2 * sigma ** 2)) / ((2 * jnp.pi * sigma ** 2) ** (3 / 2))
+
+    # MPS backend note:
+    # - Avoid Python `if` on a JAX scalar.
+    # - Avoid ops that may lower to `stablehlo.composite` (e.g. `arccos`, fractional `pow`).
+    eps = jnp.array(1e-6, dtype=jnp.float32)
+
+    # Angle between +z and orbit_axis: atan2(||cross||, dot) is equivalent to arccos(dot)
+    # but tends to compile more robustly across backends.
+    dot = orbit_axis[2]
+    rot_angle = jnp.arctan2(rot_axis_norm, dot)
+
+    safe_norm = jnp.where(rot_axis_norm >= eps, rot_axis_norm, jnp.array(1.0, dtype=jnp.float32))
+    rot_axis_unit = rot_axis / safe_norm
+
+    c = jnp.cos(rot_angle)
+    s = jnp.sin(rot_angle)
+    centers_rot = (
+        c * centers
+        + s * jnp.cross(rot_axis_unit, centers)
+        + (1 - c) * jnp.sum(rot_axis_unit * centers, axis=-1, keepdims=True) * rot_axis_unit
+    )
+    centers = jnp.where(rot_axis_norm >= eps, centers_rot, centers)
+
+    gauss = jnp.exp(-jnp.sum((coords - centers) ** 2, axis=-1) / (2 * sigma ** 2))
+    norm = (2 * jnp.pi * sigma ** 2)
+    # (2*pi*sigma^2)^(3/2) = norm * sqrt(norm); avoids fractional power.
+    denom = norm * jnp.sqrt(norm)
+    fields = gauss / denom
     return fields
 
 

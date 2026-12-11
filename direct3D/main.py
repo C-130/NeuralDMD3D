@@ -82,6 +82,7 @@ hyperparameters = {
 }
 render_setting = {
     "resolution": 128,
+    "frames": 128,
     "camera_r": 20.0,
     "view_lat": 60.0,
     "view_long": 30.0,
@@ -93,18 +94,21 @@ render_setting = {
     "sigma_scale": 64.0,
     "bounding_box": True,
     "bounding_box_thickness": 0.05,
-    "bg_white": True
+    "bg_white": True,
+    "spatial_batch_size": 4096,
+    "color_map": "seismic",
+    "const_sigma": False
 }
 
 if __name__ == "__main__":
     random.seed(random_seed)
     np.random.seed(random_seed)
-    case_num = 1
-    sparsity_num = 1
+    case_num = 2
+    sparsity_num = 0
     generate_data = False
-    train = True
+    train = False
     visualize_generated = False
-    visualize_results = False
+    visualize_results = True
     if generate_data:
         if case_num == 0:
             os.makedirs(f"{SCRIPT_DIR}/data/{case_names[0]}", exist_ok=True)
@@ -171,7 +175,9 @@ if __name__ == "__main__":
             render_setting["sigma_scale"],
             bounding_box=render_setting["bounding_box"],
             bounding_box_thickness=render_setting["bounding_box_thickness"],
-            bg_white=render_setting["bg_white"]
+            bg_white=render_setting["bg_white"],
+            color_map=render_setting["color_map"],
+            const_sigma=render_setting["const_sigma"]
         )
     if train:
         use_wandb = False
@@ -244,14 +250,15 @@ if __name__ == "__main__":
                 root_dir=f"{SCRIPT_DIR}/training_local"
             )
     if visualize_results:
-        os.makedirs(f"{SCRIPT_DIR}/results", exist_ok=True)
         recon = True
-        dynamic_modes = True
-        modes_static = True
+        dynamic_modes = False
+        modes_static = False
+        full_case_name = "_".join([case_names[case_num], str(int(sparsities[sparsity_num] * 100)) if sparsity_num > 0 else "full"])
+        os.makedirs(f"{SCRIPT_DIR}/results/{full_case_name}", exist_ok=True)
         visualize_neuraldmd_results(
-            f"{SCRIPT_DIR}/training",
+            f"{SCRIPT_DIR}/training_local",
             f"{SCRIPT_DIR}/results",
-            case_names[case_num],
+            full_case_name,
             render_setting["frames"],
             render_setting["resolution"],
             render_setting["camera_r"],
@@ -263,10 +270,13 @@ if __name__ == "__main__":
             render_setting["far_radius"],
             render_setting["n_samples"],
             render_setting["sigma_scale"],
+            spatial_batch_size=render_setting["spatial_batch_size"],
             bounding_box=render_setting["bounding_box"],
             bounding_box_thickness=render_setting["bounding_box_thickness"],
             recon=recon,
             dynamic_modes=dynamic_modes,
             modes_static=modes_static,
-            bg_white=render_setting["bg_white"]
+            bg_white=render_setting["bg_white"],
+            color_map=render_setting["color_map"],
+            const_sigma=render_setting["const_sigma"]
         )

@@ -79,7 +79,9 @@ def interpolation_ray_data_sampler(
     y_range: tuple[float, float] = (-1.0, 1.0),
     z_range: tuple[float, float] = (-1.0, 1.0),
     bounding_box: bool = True,
-    bounding_box_thickness: float = 0.01
+    bounding_box_thickness: float = 0.01,
+    color_map: Optional[str] = None,
+    const_sigma: bool = True
 ) -> tuple[np.ndarray, np.ndarray]:
     print("Interpolation.", flush=True)
     w, h, n_samples, _ = rays.shape
@@ -99,11 +101,19 @@ def interpolation_ray_data_sampler(
         fill_value=0.0
     )
     rays_intensity = interpolator(rays_coords) # (n_valid, t)
+    rays_intensity /= np.max(np.abs(rays_intensity))
     print("Convert scalar values to color and opacity.", flush=True)
     rays_rgb = np.zeros((n, t, 3), dtype=np.float32)
     rays_sigma = np.zeros((n, t), dtype=np.float32)
-    rays_rgb[in_range_mask] = np.array([1, 0, 0], dtype=np.float32) * (rays_intensity >= 0).astype(np.float32)[:, :, None] + np.array([0, 0, 1], dtype=np.float32) * (rays_intensity < 0).astype(np.float32)[:, :, None]
-    rays_sigma[in_range_mask] = np.abs(rays_intensity) * sigma_scale
+    if color_map is not None:
+        cmap = plt.get_cmap(color_map)
+        rays_rgb[in_range_mask] = cmap((1.0 + rays_intensity) / 2)[...,:-1]
+    else:
+        rays_rgb[in_range_mask] = np.array([1, 0, 0], dtype=np.float32) * (rays_intensity >= 0).astype(np.float32)[:, :, None] + np.array([0, 0, 1], dtype=np.float32) * (rays_intensity < 0).astype(np.float32)[:, :, None]
+    if const_sigma:
+        rays_sigma[in_range_mask] = np.ones_like(rays_intensity, dtype=np.float32) * sigma_scale
+    else:
+        rays_sigma[in_range_mask] = np.abs(rays_intensity) * sigma_scale
     if bounding_box:
         print("Bounding box.", flush=True)
         rays_rgb, rays_sigma = add_bounding_box(rays, rays_rgb, rays_sigma, x_range=x_range, y_range=y_range, z_range=z_range, thickness=bounding_box_thickness)
@@ -148,14 +158,17 @@ def render_rays_jit(
     rays_rgb: jax.Array,
     rays_sigma: jax.Array
 ) -> tuple[jax.Array, jax.Array]:
-    dists = jnp.sqrt(jnp.sum((rays[:, :, 1:] - rays[:, :, :-1]) ** 2, axis=-1, keepdims=False)) # ([batch], W, H, n_samples)
+    # `rays` has shape (..., n_samples + 1, 3); support both batched and unbatched
+    # callers by always operating on the last two axes.
+    dists = jnp.sqrt(jnp.sum((rays[..., 1:, :] - rays[..., :-1, :]) ** 2, axis=-1, keepdims=False)) # (..., n_samples)
     p = jnp.exp(-dists * rays_sigma) # ([batch], W, H, n_samples)
     alpha = 1.0 - p # ([batch], W, H, n_samples)
     transmittance = jnp.concat([jnp.ones(alpha.shape[:-1] + (1,), dtype=jnp.float32), jnp.cumprod(p, axis=-1)], axis=-1) # ([batch], W, H, n_samples + 1)
     rendered_imgs = jnp.sum(alpha[..., None] * transmittance[..., :-1, None] * rays_rgb, axis=-2, keepdims=False) # ([batch], W, H, 3)
     opacities = 1.0 - transmittance[..., -1] # ([batch], W, H)
     rendered_imgs = jnp.flip(jnp.swapaxes(rendered_imgs, -3, -2), axis=-3) # ([batch], H, W, 3)
-    opacities = jnp.flip(jnp.swapaxes(opacities, -2, -3), axis=-2) # ([batch], H, W)
+    # Swap only the spatial axes (W,H) -> (H,W), regardless of whether a batch axis exists.
+    opacities = jnp.flip(jnp.swapaxes(opacities, -2, -1), axis=-2) # ([batch], H, W)
     return rendered_imgs, opacities
 
 
@@ -185,7 +198,6 @@ def neuraldmd_mode_dynamic(
     mode_idx: int, 
     cached_w_half: Optional[jax.Array] = None
 ) -> tuple[jax.Array, jax.Array]:
-    print(f"Sampling dynamic mode {mode_idx} data...", flush=True)
     w_half = cached_w_half
     if cached_w_half is None:
         _, w_half, _ = jax.vmap(model.spatial_forward)(rays_coords) # (n, r_half)
@@ -199,8 +211,7 @@ def neuraldmd_mode_dynamic(
     else:
         evo_real = jnp.real(w_half[:, mode_idx - 1:mode_idx] * coefs) # (n, t)
         evo_imag = jnp.imag(w_half[:, mode_idx - 1:mode_idx] * coefs) # (n, t)
-    print("Done.", flush=True)
-    return evo_real, evo_imag # (n, t), (n, t)
+    return evo_real, evo_imag
 
 
 @eqx.filter_jit
@@ -210,7 +221,6 @@ def neuraldmd_modes_static(
     cached_w0: Optional[jax.Array] = None,
     cached_w_half: Optional[jax.Array] = None
 ) -> tuple[jax.Array, jax.Array, jax.Array]:
-    print("Sampling static modes data...", flush=True)
     w0 = cached_w0
     w_half = cached_w_half
     if cached_w0 is None or cached_w_half is None:
@@ -224,7 +234,6 @@ def neuraldmd_modes_static(
         dc_mode = w0 # (n, 1)
         modes_real = jnp.real(w_half) # (n, r_half)
         modes_imag = jnp.imag(w_half) # (n, r_half)
-    print("Done", flush=True)
     return dc_mode, modes_real, modes_imag # (n, 1), (n, r_half), (n, r_half)
 
 
@@ -234,6 +243,7 @@ def neuraldmd_ray_data_sampler(
     frames: int,
     time_scale: float,
     sigma_scale: float,
+    spatial_batch_size: int = 4096,
     x_range: tuple[float, float] = (-1.0, 1.0),
     y_range: tuple[float, float] = (-1.0, 1.0),
     z_range: tuple[float, float] = (-1.0, 1.0),
@@ -241,7 +251,9 @@ def neuraldmd_ray_data_sampler(
     bounding_box_thickness: float = 0.01,
     recon: bool = True,
     dynamic_mode_indices: Optional[list[int]] = None,
-    modes_static: bool = True
+    modes_static: bool = True,
+    color_map: Optional[str] = None,
+    const_sigma: bool = False
 ) -> tuple[np.ndarray, np.ndarray]:
     assert(recon or (dynamic_mode_indices is not None and len(dynamic_mode_indices) > 0) or modes_static) # avoid giving empty outputs
     eps=1e-6
@@ -250,16 +262,40 @@ def neuraldmd_ray_data_sampler(
     rays = rays.reshape(-1, 3) # (n, 3)
     in_range_mask = (rays[:, 0] >= x_range[0]) & (rays[:, 0] <= x_range[1]) & (rays[:, 1] >= y_range[0]) & (rays[:, 1] <= y_range[1]) & (rays[:, 2] >= z_range[0]) & (rays[:, 2] <= z_range[1])
     rays_coords = rays[in_range_mask] # (n_valid, 3)
+    n_valid = rays_coords.shape[0]
     times = jnp.linspace(0, 1, frames, dtype=jnp.float32) * time_scale # (frames,)
     cached_w0 = None
     cached_w_half = None
     results = []
     if recon:
-        recon, cached_w0, cached_w_half = neuraldmd_recon_intensity(rays_coords, times, model) # (frames, n_valid)
-        results.append(recon)
+        recon_frames = []
+        cached_w0 = []
+        cached_w_half = []
+        for idx in range(0, n_valid, spatial_batch_size):
+            recon_spatial_batch, cached_w0_spatial_batch, cached_w_half_spatial_batch = neuraldmd_recon_intensity(rays_coords[idx:idx+spatial_batch_size], times, model) # (frames, spatial_batch_size)
+            recon_frames.append(recon_spatial_batch)
+            cached_w0.append(cached_w0_spatial_batch)
+            cached_w_half.append(cached_w_half_spatial_batch)
+        recon_frames = jnp.concat(recon_frames, axis=0) # (n_valid, frames)
+        # cached_w0 = jnp.concat(cached_w0, axis=0)
+        # cached_w_half = jnp.concat(cached_w_half, axis=0)
+        recon_frames /= jnp.max(jnp.abs(recon_frames))
+        results.append(recon_frames)
     if dynamic_mode_indices is not None and len(dynamic_mode_indices) > 0:
-        for mode_idx in dynamic_mode_indices:
-            evo_real, evo_imag = neuraldmd_mode_dynamic(rays_coords, times, model, mode_idx, cached_w_half=cached_w_half) # (frames, n_valid), (frames, n_valid)
+        for i, mode_idx in enumerate(dynamic_mode_indices):
+            print(f"Dynamic mode, sorted idx {i}.", flush=True)
+            mode_idx = int(mode_idx)
+            evo_real = []
+            evo_imag = []
+            for idx in range(0, n_valid, spatial_batch_size):
+                cached_w_half_spatial_batch = None
+                if cached_w_half is not None:
+                    cached_w_half_spatial_batch = cached_w_half[idx // spatial_batch_size]
+                evo_real_spatial_batch, evo_imag_spatial_batch = neuraldmd_mode_dynamic(rays_coords, times, model, mode_idx, cached_w_half=cached_w_half_spatial_batch) # (spatial_batch_size, frames), (spatial_batch_size, frames)
+                evo_real.append(evo_real_spatial_batch)
+                evo_imag.append(evo_imag_spatial_batch)
+            evo_real = jnp.concat(evo_real, axis=0) # (n_valid, frames)
+            evo_imag = jnp.concat(evo_imag, axis=0) # (n_valid, frames)
             evo_real_max_norm = jnp.max(jnp.abs(evo_real))
             evo_imag_max_norm = jnp.max(jnp.abs(evo_imag))
             if evo_real_max_norm >= eps:
@@ -272,25 +308,52 @@ def neuraldmd_ray_data_sampler(
                 evo_imag = jnp.zeros_like(evo_imag)
             results.append(evo_real)
             results.append(evo_imag)
+            print("Done.", flush=True)
     if modes_static:
-        dc_mode, modes_real, modes_imag = neuraldmd_modes_static(rays_coords, model, cached_w0=cached_w0, cached_w_half=cached_w_half) # (1, n_valid), (r_half, n_valid), (r_half, n_valid)
-        dc_mode_max_norm = jnp.max(jnp.abs(dc_mode), axis=1, keepdims=True)
-        modes_real_max_norm = jnp.max(jnp.abs(modes_real), axis=1, keepdims=True)
-        modes_imag_max_norm = jnp.max(jnp.abs(modes_imag), axis=1, keepdims=True)
+        print("Static modes.", flush=True)
+        dc_mode = []
+        modes_real = []
+        modes_imag = []
+        for idx in range(0, n_valid, spatial_batch_size):
+            cached_w0_spatial_batch = None
+            cached_w_half_spatial_batch = None
+            if cached_w0 is not None:
+                cached_w0_spatial_batch = cached_w0[idx // spatial_batch_size]
+            if cached_w_half is not None:
+                cached_w_half_spatial_batch = cached_w_half[idx // spatial_batch_size]
+            dc_mode_spatial_batch, modes_real_spatial_batch, modes_imag_spatial_batch = neuraldmd_modes_static(rays_coords, model, cached_w0=cached_w0_spatial_batch, cached_w_half=cached_w_half_spatial_batch)
+            dc_mode.append(dc_mode_spatial_batch)
+            modes_real.append(modes_real_spatial_batch)
+            modes_imag.append(modes_imag_spatial_batch)
+        dc_mode = jnp.concat(dc_mode, axis=0) # (n_valid, 1)
+        modes_real = jnp.concat(modes_real, axis=0) # (n_valid, r)
+        modes_imag = jnp.concat(modes_imag, axis=0) # (n_valid, r)
+        # dc_mode, modes_real, modes_imag = neuraldmd_modes_static(rays_coords, model, cached_w0=cached_w0, cached_w_half=cached_w_half) # (1, n_valid), (r_half, n_valid), (r_half, n_valid)
+        dc_mode_max_norm = jnp.max(jnp.abs(dc_mode), axis=0)
+        modes_real_max_norm = jnp.max(jnp.abs(modes_real), axis=0)
+        modes_imag_max_norm = jnp.max(jnp.abs(modes_imag), axis=0)
         dc_mode = jnp.where(dc_mode_max_norm >= eps, dc_mode / dc_mode_max_norm, jnp.array(0.0, dtype=jnp.float32))
         modes_real = jnp.where(modes_real_max_norm >= eps, modes_real / modes_real_max_norm, jnp.array(0.0, dtype=jnp.float32))
         modes_imag = jnp.where(modes_imag_max_norm >= eps, modes_imag / modes_imag_max_norm, jnp.array(0.0, dtype=jnp.float32))
         results.append(dc_mode)
         results.append(modes_real)
         results.append(modes_imag)
+        print("Done.", flush=True)
     results = jnp.concat(results, axis=1) # (n_valid, batch_dim)
     results = np.array(results, dtype=np.float32)
     batch_dim = results.shape[1]
     print("Converting scalar values to colors and opacity...", flush=True)
     rays_rgb = np.zeros((n, batch_dim, 3), dtype=np.float32)
     rays_sigma = np.zeros((n, batch_dim), dtype=np.float32)
-    rays_rgb[in_range_mask] = np.array([1, 0, 0], dtype=np.float32) * (results >= 0).astype(np.float32)[:, :, None] + np.array([0, 0, 1], dtype=np.float32) * (results < 0).astype(np.float32)[:, :, None]
-    rays_sigma[in_range_mask] = np.abs(results) * sigma_scale
+    if color_map is not None:
+        cmap = plt.get_cmap(color_map)
+        rays_rgb[in_range_mask] = cmap((1.0 + results) / 2)[...,:-1]
+    else:
+        rays_rgb[in_range_mask] = np.array([1, 0, 0], dtype=np.float32) * (results >= 0).astype(np.float32)[:, :, None] + np.array([0, 0, 1], dtype=np.float32) * (results < 0).astype(np.float32)[:, :, None]
+    if const_sigma:
+        rays_sigma[in_range_mask] = np.ones_like(results, dtype=np.float32) * sigma_scale
+    else:
+        rays_sigma[in_range_mask] = np.abs(results) * sigma_scale
     if bounding_box:
         print("Adding bounding box...", flush=True)
         rays_rgb, rays_sigma = add_bounding_box(rays, rays_rgb, rays_sigma, x_range=x_range, y_range=y_range, z_range=z_range, thickness=bounding_box_thickness)
@@ -389,7 +452,9 @@ def visualize_ground_truth(
     sigma_scale: float,
     bounding_box: bool = True,
     bounding_box_thickness: float = 0.01,
-    bg_white: bool = True
+    bg_white: bool = True,
+    color_map: Optional[str] = None,
+    const_sigma: bool = False
 ) -> None:
     fields = np.load(f"{root_dir}/{case_name}/emission_data.npy")
     ray_data_sampler = partial(
@@ -397,7 +462,9 @@ def visualize_ground_truth(
         fields=fields,
         sigma_scale=sigma_scale,
         bounding_box=bounding_box,
-        bounding_box_thickness=bounding_box_thickness
+        bounding_box_thickness=bounding_box_thickness,
+        color_map=color_map,
+        const_sigma=const_sigma
     )
     images, opacities = volumetric_render(
         ray_data_sampler,
@@ -440,15 +507,18 @@ def visualize_neuraldmd_results(
     sigma_scale: float,
     bounding_box: bool = True,
     bounding_box_thickness: float = 0.01,
+    spatial_batch_size: int = 4096,
     recon: bool = True,
-    dynamic_modes: bool = True,
-    modes_static: bool = True,
-    bg_white: bool = True
+    dynamic_modes: bool = False,
+    modes_static: bool = False,
+    bg_white: bool = True,
+    color_map: Optional[str] = None,
+    const_sigma: bool = False
 ) -> None:
     hyperparams = read_json(f"{model_dir}/{case_name}/hyperparams.json")
     model = NeuralDMD(
         r=hyperparams["rank"],
-        key=hyperparams["key"],
+        key=jax.random.PRNGKey(hyperparams["random_seed"]),
         hidden_size=hyperparams["hidden_size"],
         hidden_layers=hyperparams["hidden_layers"],
         num_frequencies=hyperparams["num_frequencies"],
@@ -471,12 +541,15 @@ def visualize_neuraldmd_results(
         model=model, 
         frames=frames, 
         time_scale=hyperparams["time_scale"], 
-        sigma_scale=sigma_scale, 
+        sigma_scale=sigma_scale,
+        spatial_batch_size=spatial_batch_size,
         bounding_box=bounding_box, 
         bounding_box_thickness=bounding_box_thickness,
         recon=recon,
         dynamic_mode_indices=dynamic_mode_indices,
-        modes_static=modes_static
+        modes_static=modes_static,
+        color_map=color_map,
+        const_sigma=const_sigma
     )
     images, opacities = volumetric_render(
         ray_data_sampler,
