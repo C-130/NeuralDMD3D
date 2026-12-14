@@ -142,6 +142,7 @@ def get_rays_jit(
     far_radius: float,
     n_samples: int
 ) -> jax.Array:
+    print("Generating rays.", flush=True)
     x, y = jnp.meshgrid((jnp.arange(nx, dtype=jnp.float32) + 0.5) * (img_w / nx) - img_w / 2, (jnp.arange(ny, dtype=jnp.float32) + 0.5) * (img_h / ny) - img_h / 2, indexing="ij") # (W, H)
     rays_d = jnp.stack([x, y, -focal_length * jnp.ones((nx, ny), dtype=jnp.float32)], axis=-1) # (W, H, 3)
     rays_d = rays_d / jnp.sqrt(jnp.sum(rays_d ** 2, axis=-1, keepdims=True)) # (W, H, 3)
@@ -153,6 +154,7 @@ def get_rays_jit(
     rays_o = camera_r * z_img # (3,)
     radii = jnp.linspace(near_radius, far_radius, n_samples + 1, dtype=jnp.float32) # (n_samples + 1,)
     rays = rays_o + radii[:, None] * rays_d[:, :, None, :] # (W, H, n_samples + 1, 3)
+    print("Done.", flush=True)
     return rays
 
 
@@ -164,6 +166,7 @@ def render_rays_jit(
 ) -> tuple[jax.Array, jax.Array]:
     # `rays` has shape (..., n_samples + 1, 3); support both batched and unbatched
     # callers by always operating on the last two axes.
+    print("Ray tracing.", flush=True)
     dists = jnp.sqrt(jnp.sum((rays[..., 1:, :] - rays[..., :-1, :]) ** 2, axis=-1, keepdims=False)) # (..., n_samples)
     p = jnp.exp(-dists * rays_sigma) # ([batch], W, H, n_samples)
     alpha = 1.0 - p # ([batch], W, H, n_samples)
@@ -173,6 +176,7 @@ def render_rays_jit(
     rendered_imgs = jnp.flip(jnp.swapaxes(rendered_imgs, -3, -2), axis=-3) # ([batch], H, W, 3)
     # Swap only the spatial axes (W,H) -> (H,W), regardless of whether a batch axis exists.
     opacities = jnp.flip(jnp.swapaxes(opacities, -2, -1), axis=-2) # ([batch], H, W)
+    print("Done.", flush=True)
     return rendered_imgs, opacities
 
 
@@ -405,14 +409,13 @@ def volumetric_render(
     n_samples: int
 ) -> tuple[jax.Array, jax.Array]:
     assert(0 < focal_length and near_radius > jnp.sqrt(focal_length ** 2 + (img_w / 2) ** 2 + (img_h / 2) ** 2) and near_radius < far_radius)
-    print("Generating rays.", flush=True)
     rays = get_rays_jit(img_w, img_h, nx, ny, camera_r, view_theta, view_phi, focal_length, near_radius, far_radius, n_samples) # (W, H, n_samples + 1, 3)
     rays = np.array(rays, dtype=np.float32)
     print("Sampling ray colors.", flush=True)
     rays_rgb, rays_sigma = ray_data_sampler(rays[:, :, 1:]) # ([batch], W, H, n_samples, 3), ([batch], W, H, n_samples)
     rays_rgb = jnp.array(rays_rgb, dtype=jnp.float32)
     rays_sigma = jnp.array(rays_sigma, dtype=jnp.float32)
-    print("Tracing rays.", flush=True)
+    print("Done.", flush=True)
     # if len(rays_sigma.shape) == 3:
     #     rendered_imgs, opacities = render_rays_jit(rays, rays_rgb, rays_sigma) # (H, W, 3), (H, W)
     # else:
@@ -426,7 +429,6 @@ def volumetric_render(
     #     rendered_imgs = jnp.stack(rendered_imgs, axis=0)
     #     opacities = jnp.stack(opacities, axis=0)
     rendered_imgs, opacities = render_rays_jit(rays, rays_rgb, rays_sigma)
-    print("Volumetric render: Done.", flush=True)
     return rendered_imgs, opacities
 
 
@@ -628,13 +630,17 @@ class NeuralDMDRaytraceVisualizer:
         iio.imwrite(save_path, rendered_imgs, duration=20, loop=0)
 
     def render_recon(self, save_path: str, color_map: str, sigma_scale: float, bounding_box: bool = True, bounding_box_thickness: float = 0.05, bg_white: bool = True) -> None:
+        print("Rendering reconstruction.", flush=True)
         frames_data = self.get_recon_data()
         self.render_evolution(frames_data, save_path, color_map, sigma_scale, bounding_box, bounding_box_thickness, bg_white)
+        print("Done.", flush=True)
 
     def render_dynamic_mode(self, mode_idx: int, real_path: str, imag_path: str, color_map: str, sigma_scale: float, bounding_box: bool = True, bounding_box_thickness: float = 0.05, bg_white: bool = True) -> None:
+        print(f"Rendering mode {mode_idx}")
         frames_data_real, frames_data_imag = self.get_dynamic_mode_data(mode_idx)
         self.render_evolution(frames_data_real, real_path, color_map, sigma_scale, bounding_box, bounding_box_thickness, bg_white)
         self.render_evolution(frames_data_imag, imag_path, color_map, sigma_scale, bounding_box, bounding_box_thickness, bg_white)
+        print("Done.", flush=True)
         
         
 class NeuralDMDIPVolumeVisualizer:
@@ -681,6 +687,7 @@ class NeuralDMDIPVolumeVisualizer:
             self.xyzlabel = xyzlabel
 
     def _evaluate(self) -> None:
+        print("IPV: evaluation.", flush=True)
         coords = jnp.meshgrid(
             jnp.arange(self._res, dtype=jnp.float32) * (2.0 / self._res) - 1.0,
             jnp.arange(self._res, dtype=jnp.float32) * (2.0 / self._res) - 1.0,
@@ -693,6 +700,7 @@ class NeuralDMDIPVolumeVisualizer:
         self._omega = alpha + 1j * theta
         if self._model.use_b:
             self._b0, self._b_half = self._model.temporal_b()
+        print("Done.", flush=True)
 
     def render_volume(self, volume_data: np.array) -> None:
         ipv.volshow(volume_data, extent=self._extent, tf=self._tf)
@@ -755,12 +763,16 @@ class NeuralDMDIPVolumeVisualizer:
         return container
 
     def save_volume_real(self, mode_idx: int, time: float, save_path: str) -> None:
+        print(f"IPV: mode {mode_idx}, time {time}, real.", flush=True)
         volume_data = self.get_volume_data_real(mode_idx, time)
         self.save_volume(volume_data, save_path)
+        print(f"Done.")
 
     def save_volume_imag(self, mode_idx: int, time: float, save_path: str) -> None:
+        print(f"IPV: mode {mode_idx}, time {time}, imag.", flush=True)
         volume_data = self.get_volume_data_imag(mode_idx, time)
         self.save_volume(volume_data, save_path)
+        print(f"Done.")
 
     def create_widget_real(self, mode_idx: int, time: float) -> Box:
         volume_data = self.get_volume_data_real(mode_idx, time)
