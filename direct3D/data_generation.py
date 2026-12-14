@@ -14,6 +14,13 @@ def generate_orbiting_hs(
         orbit_r: float,
         sigma: float
 ) -> jax.Array:
+    # Keep everything in float32 so MPS stays happy.
+    axis_theta = jnp.asarray(axis_theta, dtype=jnp.float32)
+    axis_phi = jnp.asarray(axis_phi, dtype=jnp.float32)
+    cycles = jnp.asarray(cycles, dtype=jnp.float32)
+    orbit_r = jnp.asarray(orbit_r, dtype=jnp.float32)
+    sigma = jnp.asarray(sigma, dtype=jnp.float32)
+
     coords_x, coords_y, coords_z = jnp.meshgrid(
         (jnp.arange(res, dtype=jnp.float32) + 0.5) * 2.0 / res - 1.0,
         (jnp.arange(res, dtype=jnp.float32) + 0.5) * 2.0 / res - 1.0,
@@ -21,10 +28,13 @@ def generate_orbiting_hs(
         indexing="ij"
     )
     coords = jnp.stack([coords_x, coords_y, coords_z], axis=-1)
-    angles = jnp.linspace(0, 2 * jnp.pi * cycles, frames)
-    centers = jnp.stack([orbit_r * jnp.cos(angles), orbit_r * jnp.sin(angles), jnp.zeros(frames, dtype=jnp.float32)], axis=1)[:, None, None, None, :]
-    orbit_axis = spherical_to_cartesian(1.0, axis_theta, axis_phi)
-    rot_axis = jnp.cross(jnp.array([0.0, 0.0, 1.0]), orbit_axis)
+    angles = jnp.linspace(0.0, 2.0 * jnp.pi * cycles, frames, dtype=jnp.float32)
+    centers = jnp.stack(
+        [orbit_r * jnp.cos(angles), orbit_r * jnp.sin(angles), jnp.zeros(frames, dtype=jnp.float32)],
+        axis=1,
+    )[:, None, None, None, :]
+    orbit_axis = spherical_to_cartesian(jnp.array(1.0, dtype=jnp.float32), axis_theta, axis_phi)
+    rot_axis = jnp.cross(jnp.array([0.0, 0.0, 1.0], dtype=jnp.float32), orbit_axis)
     rot_axis_norm = jnp.linalg.norm(rot_axis)
 
     # MPS backend note:
@@ -40,14 +50,21 @@ def generate_orbiting_hs(
     safe_norm = jnp.where(rot_axis_norm >= eps, rot_axis_norm, jnp.array(1.0, dtype=jnp.float32))
     rot_axis_unit = rot_axis / safe_norm
 
+    # Special-case the antiparallel (+z -> -z) case: `rot_axis` is ~0 so the rotation axis
+    # is undefined, but we still want the orbit axis to flip to the south pole.
+    # Choose a deterministic axis in the original orbit plane (x-axis). This preserves the
+    # original orbit plane and yields the expected clockwise direction when orbit_axis=-z.
+    fallback_axis = jnp.array([1.0, 0.0, 0.0], dtype=jnp.float32)
+    use_fallback = (rot_axis_norm < eps) & (dot < 0)
+    rot_axis_unit = jnp.where(use_fallback, fallback_axis, rot_axis_unit)
+
     c = jnp.cos(rot_angle)
     s = jnp.sin(rot_angle)
-    centers_rot = (
+    centers = (
         c * centers
         + s * jnp.cross(rot_axis_unit, centers)
         + (1 - c) * jnp.sum(rot_axis_unit * centers, axis=-1, keepdims=True) * rot_axis_unit
     )
-    centers = jnp.where(rot_axis_norm >= eps, centers_rot, centers)
 
     gauss = jnp.exp(-jnp.sum((coords - centers) ** 2, axis=-1) / (2 * sigma ** 2))
     norm = (2 * jnp.pi * sigma ** 2)
