@@ -378,8 +378,8 @@ run_settings = {
         "ipv_modes_cutoff": 30
     },
     (0, 1): {
-        "generate_data": True,
-        "visualize_generated": True,
+        "generate_data": False,
+        "visualize_generated": False,
         "train": True,
         "resume": False,
         "epochs": 2000,
@@ -396,8 +396,8 @@ run_settings = {
         "ipv_modes_cutoff": 30
     },
     (0, 2): {
-        "generate_data": True,
-        "visualize_generated": True,
+        "generate_data": False,
+        "visualize_generated": False,
         "train": True,
         "resume": False,
         "epochs": 2000,
@@ -414,8 +414,8 @@ run_settings = {
         "ipv_modes_cutoff": 30
     },
     (0, 3): {
-        "generate_data": True,
-        "visualize_generated": True,
+        "generate_data": False,
+        "visualize_generated": False,
         "train": True,
         "resume": False,
         "epochs": 2000,
@@ -450,8 +450,8 @@ run_settings = {
         "ipv_modes_cutoff": 30
     },
     (1, 1): {
-        "generate_data": True,
-        "visualize_generated": True,
+        "generate_data": False,
+        "visualize_generated": False,
         "train": True,
         "resume": False,
         "epochs": 2000,
@@ -468,8 +468,8 @@ run_settings = {
         "ipv_modes_cutoff": 30
     },
     (1, 2): {
-        "generate_data": True,
-        "visualize_generated": True,
+        "generate_data": False,
+        "visualize_generated": False,
         "train": True,
         "resume": False,
         "epochs": 2000,
@@ -486,8 +486,8 @@ run_settings = {
         "ipv_modes_cutoff": 30
     },
     (1, 3): {
-        "generate_data": True,
-        "visualize_generated": True,
+        "generate_data": False,
+        "visualize_generated": False,
         "train": True,
         "resume": False,
         "epochs": 2000,
@@ -522,8 +522,8 @@ run_settings = {
         "ipv_modes_cutoff": 30
     },
     (2, 1): {
-        "generate_data": True,
-        "visualize_generated": True,
+        "generate_data": False,
+        "visualize_generated": False,
         "train": True,
         "resume": False,
         "epochs": 2000,
@@ -540,8 +540,8 @@ run_settings = {
         "ipv_modes_cutoff": 30
     },
     (2, 2): {
-        "generate_data": True,
-        "visualize_generated": True,
+        "generate_data": False,
+        "visualize_generated": False,
         "train": True,
         "resume": False,
         "epochs": 2000,
@@ -558,8 +558,8 @@ run_settings = {
         "ipv_modes_cutoff": 30
     },
     (2, 3): {
-        "generate_data": True,
-        "visualize_generated": True,
+        "generate_data": False,
+        "visualize_generated": False,
         "train": True,
         "resume": False,
         "epochs": 2000,

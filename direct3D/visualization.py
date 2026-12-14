@@ -927,7 +927,7 @@ def visualize_ground_truth(
         print("Done.", flush=True)
     images = np.array(images, dtype=np.float32)
     images = np.round(images * 255).astype(np.uint8)
-    iio.imwrite(f"{save_path}/ground_truth.gif", images, duration=20, loop=0)
+    iio.imwrite(save_path, images, duration=20, loop=0)
     # make_gif(images, f"{root_dir}/{case_name}/ground_truth.gif")
 
 
