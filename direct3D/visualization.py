@@ -8,7 +8,7 @@ from typing import Callable, Optional
 from neuraldmd import NeuralDMD
 from functools import partial
 import imageio.v3 as iio
-from utils import read_json, rad_to_deg
+from utils import read_json, rad_to_deg, spherical_to_cartesian, cartesian_to_spherical
 import ipyvolume as ipv
 from ipywidgets import Box
 import os
@@ -462,7 +462,6 @@ def plot_exp_eigen(exp_eigen: np.ndarray, title: str, save_path: str):
     plt.legend()
     plt.grid(True)
     plt.savefig(save_path)
-    plt.show()
 
 
 def get_tf(color_map: str) -> ipv.TransferFunction:
@@ -523,6 +522,7 @@ class NeuralDMDRaytraceVisualizer:
 
     def _evaluate(self):
         # Full ray points (W, H, n_samples+1, 3) are needed for integration.
+        print("RaytraceVisualizer: evaluation.", flush=True)
         rays_full = get_rays_jit(
             self._img_size,
             self._img_size,
@@ -558,7 +558,10 @@ class NeuralDMDRaytraceVisualizer:
         self._w0 = []
         self._w_half = []
         for idx in range(0, self._n_valid, self._spatial_batch_size):
-            w0_batch, w_half_batch, _ = self._model.spatial_forward(rays_coords[idx : idx + self._spatial_batch_size])
+            # `spatial_forward` is defined for a single 3-vector; batch via vmap.
+            w0_batch, w_half_batch, _ = jax.vmap(self._model.spatial_forward)(
+                rays_coords[idx : idx + self._spatial_batch_size]
+            )
             self._w0.append(w0_batch)
             self._w_half.append(w_half_batch)
         alpha, theta = self._model.temporal_omega()
@@ -567,6 +570,7 @@ class NeuralDMDRaytraceVisualizer:
         self._b_half = None
         if self._model.use_b:
             self._b0, self._b_half = self._model.temporal_b()
+        print("Done.", flush=True)
 
     def get_recon_data(self) -> jax.Array:
         if self._w_half is None:
@@ -661,9 +665,11 @@ class NeuralDMDIPVolumeVisualizer:
         self._b_half = None
         self.view_theta = 0.0
         self.view_phi = 0.0
+        # self._ipv_azimuth = 0.0
+        # self._ipv_elevation = 0.0
         self.camera_r = 1.0
         self._extent = [[-1.0, 1.0], [-1.0, 1.0], [-1.0, 1.0]]
-        self.xyzlabel = ["x", "y", "z"]
+        self.xyzlabel = ["y", "z", "x"]
         self._tf = get_tf(color_map)
 
 
@@ -676,6 +682,13 @@ class NeuralDMDIPVolumeVisualizer:
         domain_size: Optional[float] = None,
         xyzlabel: Optional[list[str]] = None
     ) -> None:
+        # view_axis = spherical_to_cartesian(1.0, view_theta, view_phi)
+        # x = float(jax.device_get(view_axis[0]))
+        # y = float(jax.device_get(view_axis[1]))
+        # z = float(jax.device_get(view_axis[2]))
+        # _, ipv_theta, ipv_phi = cartesian_to_spherical(z, x, y) # ipyvolume considers +y as upward vertical, and +z as 0-azimuth direction
+        # self._ipv_azimuth = rad_to_deg(ipv_phi)
+        # self._ipv_elevation = 90.0 - rad_to_deg(ipv_theta)
         self.view_theta = view_theta
         self.view_phi = view_phi
         self.camera_r = camera_r
@@ -695,7 +708,8 @@ class NeuralDMDIPVolumeVisualizer:
             indexing="ij"
         )
         coords = jnp.stack(coords, axis=-1).reshape(-1, 3)
-        self._w0, self._w_half, _ = self._model.spatial_forward(coords)
+        # `spatial_forward` is defined for a single 3-vector; batch via vmap.
+        self._w0, self._w_half, _ = jax.vmap(self._model.spatial_forward)(coords)
         alpha, theta = self._model.temporal_omega()
         self._omega = alpha + 1j * theta
         if self._model.use_b:
@@ -703,8 +717,11 @@ class NeuralDMDIPVolumeVisualizer:
         print("Done.", flush=True)
 
     def render_volume(self, volume_data: np.array) -> None:
-        ipv.volshow(volume_data, extent=self._extent, tf=self._tf)
-        ipv.view(rad_to_deg(self.view_phi), rad_to_deg(math.pi / 2 - self.view_theta), self.camera_r)
+        volume_data = np.permute_dims(volume_data, (1, 2, 0))
+        volume = ipv.volshow(volume_data, extent=self._extent, tf=self._tf)
+        volume.opacity_scale = 0.05
+        volume.brightness = 1.25
+        ipv.view(rad_to_deg(self.view_phi), 90.0 - rad_to_deg(self.view_theta), self.camera_r)
         ipv.xyzlabel(*self.xyzlabel)
 
     def get_volume_data_real(self, mode_idx: int, time: float) -> np.array:
@@ -718,7 +735,7 @@ class NeuralDMDIPVolumeVisualizer:
             else:
                 volume_data = self._w0.reshape(-1)
         else:
-            coef = jnp.exp(self._omega[mode_idx] * time * self._time_scale)
+            coef = jnp.exp(self._omega[mode_idx - 1] * time * self._time_scale)
             if self._model.use_b:
                 volume_data = 2 * jnp.real(self._b_half[mode_idx - 1] * coef * self._w_half[:, mode_idx - 1])
             else:
@@ -737,7 +754,7 @@ class NeuralDMDIPVolumeVisualizer:
         if self._w_half is None:
             self._evaluate()
         volume_data = None
-        coef = jnp.exp(self._omega[mode_idx] * time * self._time_scale)
+        coef = jnp.exp(self._omega[mode_idx - 1] * time * self._time_scale)
         if self._model.use_b:
             volume_data = jnp.imag(self._b_half[mode_idx - 1] * coef * self._w_half[:, mode_idx - 1])
         else:
@@ -1034,18 +1051,35 @@ def visualize_ground_truth(
 #     exp_eigen = jnp.exp(omega)
 #     plot_exp_eigen(np.array(exp_eigen, dtype=np.complex64), "Exp of Eigenvalues", f"{results_dir}/{case_name}/exp_eigen_plot.png")
 
+# def plot_history(
+#     model_dir: str,
+#     result_dir: str,
+#     case_name: str,
+#     epochs: int
+# ) -> None:
+#     history = read_json(f"{model_dir}/{case_name}/epoch_{epochs}/history.json")
+#     keys = list(history[0].keys())
+#     n = len(keys)
+#     m = math.ceil(n / 2)
+#     fig, ax = plt.subplots(m, 2, squeeze=False)
+#     for i, k in enumerate(keys):
+#         ax[i // 2, i % 2].plot([record[k] for record in history])
+#         ax[i // 2, i % 2].set_xlabel("Epochs")
+#         ax[i // 2, i % 2].set_title(k)
+#     fig.savefig(f"{result_dir}/history.png")
+
 def plot_history(
     model_dir: str,
     result_dir: str,
     case_name: str,
-    epochs: int
+    epochs: int,
 ) -> None:
     history = read_json(f"{model_dir}/{case_name}/epoch_{epochs}/history.json")
-    n = len(list(history.keys()))
-    m = math.ceil(n / 2)
-    fig, ax = plt.subplots(m, 2)
-    for i, k in enumerate(list(history.keys())):
-        ax[i // 2, i % 2].plot(history[k])
-        ax[i // 2, i % 2].set_xlabel("Epochs")
-        ax[i // 2, i % 2].set_title(k)
-    fig.savefig(f"{result_dir}/history.png")
+    keys = list(history[0].keys())
+    for k in keys:
+        if k.lower() != "epochs":
+            plt.figure()
+            plt.plot([record[k] for record in history])
+            plt.xlabel("Epochs")
+            plt.title(k)
+            plt.savefig(f"{result_dir}/{case_name}/{str.replace(k, "/", "_")}.png")

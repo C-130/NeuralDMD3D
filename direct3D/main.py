@@ -25,6 +25,7 @@ PROJECT_DIR = Path(__file__).resolve().parent.parent
 
 if __name__ == "__main__":
     for case_num, sparsity_num in now_run:
+        print(f"Running {full_case_names[(case_num, sparsity_num)]}.", flush=True)
         random.seed(random_seed)
         np.random.seed(random_seed)
         run_setting = run_settings[(case_num, sparsity_num)]
@@ -84,7 +85,7 @@ if __name__ == "__main__":
             visualize_ground_truth(
                 fields,
                 render_setting["resolution"],
-                render_setting["camera_r"],
+                render_setting["camera_r_raytrace"],
                 deg_to_rad(90 - render_setting["view_lat"]),
                 deg_to_rad(render_setting["view_long"]),
                 render_setting["img_size"],
@@ -190,7 +191,7 @@ if __name__ == "__main__":
             time_scale = hyperparameters[(case_num, sparsity_num)]["time_scale"]
             exp_eigen = jnp.exp(omega)
             mode_significant = jnp.abs(exp_eigen) >= 0.99
-            sorted_mode_idx = jnp.argsort(jnp.abs(theta - jnp.floor(theta / 2 * math.pi) * 2 * math.pi))
+            sorted_mode_idx = jnp.argsort(jnp.abs(theta))
             sorted_significant_mode_idx = sorted_mode_idx[mode_significant[sorted_mode_idx]]
 
             # Visualizers use the convention: mode_idx=0 is DC, and mode_idx in [1, r_half]
@@ -201,7 +202,7 @@ if __name__ == "__main__":
                 model,
                 time_scale,
                 render_setting["resolution"],
-                render_setting["camera_r"],
+                render_setting["camera_r_raytrace"],
                 deg_to_rad(90 - render_setting["view_lat"]),
                 deg_to_rad(render_setting["view_long"]),
                 render_setting["img_size"],
@@ -224,10 +225,11 @@ if __name__ == "__main__":
                 mode_idx = sorted_significant_mode_idx_vis if run_setting["dynamic_modes_significant_only"] else sorted_mode_idx_vis
                 mode_idx = mode_idx[: run_setting["dynamic_modes_cutoff"]]
                 for i in range(len(mode_idx)):
+                    print(f"Sorted mode {i + 1}.", flush=True)
                     raytrace_visualizer.render_dynamic_mode(
-                        mode_idx[i],
-                        f"{result_dir}/{full_case_name}/sorted_mode_{i}_real.gif",
-                        f"{result_dir}/{full_case_name}/sorted_mode_{i}_imag.gif",
+                        int(jax.device_get(mode_idx[i])),
+                        f"{result_dir}/{full_case_name}/sorted_mode_{i + 1}_real.gif",
+                        f"{result_dir}/{full_case_name}/sorted_mode_{i + 1}_imag.gif",
                         render_setting["color_map_raytrace"],
                         render_setting["sigma_scale"],
                         render_setting["bounding_box"],
@@ -244,15 +246,16 @@ if __name__ == "__main__":
                 ipv_visualizer.set_rendering_params(
                     deg_to_rad(90 - render_setting["view_lat"]),
                     deg_to_rad(render_setting["view_long"]),
-                    render_setting["camera_r"]
+                    render_setting["camera_r_ipv"]
                 )
                 mode_idx = sorted_significant_mode_idx_vis if run_setting["ipv_significant_only"] else sorted_mode_idx_vis
                 mode_idx = mode_idx[: run_setting["ipv_modes_cutoff"]]
                 for i in range(len(mode_idx)):
+                    print(f"Sorted mode {i + 1}.", flush=True)
                     for time in run_setting["ipv_times"]:
-                        ipv_visualizer.save_volume_real(mode_idx[i], time, f"{result_dir}/{full_case_name}/sorted_mode_{i}_t_{str(int(time * 100))}_real.html")
-                        ipv_visualizer.save_volume_imag(mode_idx[i], time, f"{result_dir}/{full_case_name}/sorted_mode_{i}_t_{str(int(time * 100))}_imag.html")
-            plot_exp_eigen(np.array(exp_eigen), f"{result_dir}/{full_case_name}/exp_eigen.png")
+                        ipv_visualizer.save_volume_real(int(jax.device_get(mode_idx[i])), time, f"{result_dir}/{full_case_name}/sorted_mode_{i + 1}_t_{str(int(time * 100))}_real.html")
+                        ipv_visualizer.save_volume_imag(int(jax.device_get(mode_idx[i])), time, f"{result_dir}/{full_case_name}/sorted_mode_{i + 1}_t_{str(int(time * 100))}_imag.html")
+            plot_exp_eigen(np.array(exp_eigen), "Exp of eigenvalues", f"{result_dir}/{full_case_name}/exp_eigen.png")
             plot_history(model_dir, result_dir, full_case_name, run_setting["epochs"])
 
 

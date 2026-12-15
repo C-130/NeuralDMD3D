@@ -72,6 +72,41 @@ def spherical_to_cartesian(r: float, theta: float, phi: float) -> jax.Array:
     )
 
 
+def cartesian_to_spherical(*args) -> tuple[jax.Array, jax.Array, jax.Array]:
+    """Inverse of `spherical_to_cartesian`.
+
+    Uses the convention:
+      x = r sin(theta) cos(phi)
+      y = r sin(theta) sin(phi)
+      z = r cos(theta)
+
+    Args can be either:
+    - `(x, y, z)`
+    - a single array `coords` with last dimension 3.
+
+    Returns:
+      (r, theta, phi)
+    """
+
+    if len(args) == 1:
+        coords = jnp.asarray(args[0])
+        if coords.shape[-1] != 3:
+            raise ValueError(f"Expected coords.shape[-1] == 3, got {coords.shape}.")
+        x, y, z = coords[..., 0], coords[..., 1], coords[..., 2]
+    elif len(args) == 3:
+        x, y, z = (jnp.asarray(args[0]), jnp.asarray(args[1]), jnp.asarray(args[2]))
+    else:
+        raise TypeError("cartesian_to_spherical expects (coords,) or (x, y, z).")
+
+    r = jnp.sqrt(x * x + y * y + z * z)
+    rho = jnp.sqrt(x * x + y * y)
+
+    # Avoid arccos; atan2 is numerically stable and backend-friendly.
+    theta = jnp.arctan2(rho, z)
+    phi = jnp.arctan2(y, x)
+    return r, theta, phi
+
+
 @jax.jit
 def psnr(gt_fields: jax.Array, recon_fields: jax.Array, data_range: float = 1.0):
     mse = jnp.mean((gt_fields - recon_fields) ** 2)
