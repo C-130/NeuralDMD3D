@@ -1,0 +1,30 @@
+# Core numerics
+numpy
+scipy
+
+# JAX stack (install the right jaxlib build for your platform; e.g. Apple Silicon/MPS)
+jax
+jaxlib
+
+# NeuralDMD model/training
+equinox
+optax
+
+# Plotting + media I/O
+matplotlib
+imageio
+
+# Notebooks / widgets
+ipykernel
+jupyterlab
+ipython
+ipywidgets
+ipyvolume
+
+# Experiment tracking / env config (optional if you don't use them)
+wandb
+python-dotenv
+
+# Optional: needed on some systems for MP4 writing via imageio/ffmpeg
+# imageio-ffmpeg
+

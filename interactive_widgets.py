@@ -2,9 +2,6 @@ import ipyvolume as ipv
 import ipywidgets as widgets
 from IPython.display import Image, display, clear_output
 import traceback
-import threading
-import urllib.parse
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import io
 import jax
 import jax.numpy as jnp
