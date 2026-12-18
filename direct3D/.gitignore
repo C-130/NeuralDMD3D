@@ -5,8 +5,5 @@
 .idea
 .vscode
 .DS_Store
-data/
-results/
-training*/
 wandb/
 __pycache__

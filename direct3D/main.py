@@ -136,8 +136,8 @@ if __name__ == "__main__":
             if use_wandb:
                 load_dotenv(f"{SCRIPT_DIR}/.env")
                 wandb_settings = {
-                    "entity": "stingray-university-of-toronto",
-                    "project": "neuraldmd-3d-direct"
+                    "entity": "FILL-YOUR-ENTITY",
+                    "project": "FILL-YOUR-PROJECT"
                 }
                 if not wandb.login(prompt=False):
                     raise RuntimeError("W&B authentication failed")
