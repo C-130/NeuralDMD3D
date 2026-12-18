@@ -6,4 +6,7 @@
 .vscode
 .DS_Store
 wandb/
+training_local/
+data/
+results/
 __pycache__
