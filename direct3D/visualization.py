@@ -5,10 +5,18 @@ from scipy.interpolate import RegularGridInterpolator
 import equinox as eqx
 import matplotlib.pyplot as plt
 from typing import Callable, Optional
-from neuraldmd import NeuralDMD
+try:
+    # When imported as `direct3D.visualization` (e.g. from notebooks).
+    from .neuraldmd import NeuralDMD
+except ImportError:  # pragma: no cover
+    # When running from inside `direct3D/` as a script.
+    from neuraldmd import NeuralDMD
 from functools import partial
 import imageio.v3 as iio
-from utils import read_json, rad_to_deg, spherical_to_cartesian, cartesian_to_spherical
+try:
+    from .utils import read_json, rad_to_deg, spherical_to_cartesian, cartesian_to_spherical
+except ImportError:  # pragma: no cover
+    from utils import read_json, rad_to_deg, spherical_to_cartesian, cartesian_to_spherical
 import ipyvolume as ipv
 from ipywidgets import Box
 import os
@@ -462,6 +470,7 @@ def plot_exp_eigen(exp_eigen: np.ndarray, title: str, save_path: str):
     plt.legend()
     plt.grid(True)
     plt.savefig(save_path)
+    plt.close()
 
 
 def get_tf(color_map: str) -> ipv.TransferFunction:
@@ -779,16 +788,22 @@ class NeuralDMDIPVolumeVisualizer:
         container = ipv.gcc()
         return container
 
-    def save_volume_real(self, mode_idx: int, time: float, save_path: str) -> None:
+    def save_volume_real(self, mode_idx: int, time: float, save_html: bool, html_path: str, save_npy: bool, npy_path: str) -> None:
         print(f"IPV: mode {mode_idx}, time {time}, real.", flush=True)
         volume_data = self.get_volume_data_real(mode_idx, time)
-        self.save_volume(volume_data, save_path)
+        if save_html:
+            self.save_volume(volume_data, html_path)
+        if save_npy:
+            np.save(npy_path, volume_data)
         print(f"Done.")
 
-    def save_volume_imag(self, mode_idx: int, time: float, save_path: str) -> None:
+    def save_volume_imag(self, mode_idx: int, time: float, save_html: bool, html_path: str, save_npy: bool, npy_path: str) -> None:
         print(f"IPV: mode {mode_idx}, time {time}, imag.", flush=True)
         volume_data = self.get_volume_data_imag(mode_idx, time)
-        self.save_volume(volume_data, save_path)
+        if save_html:
+            self.save_volume(volume_data, html_path)
+        if save_npy:
+            np.save(npy_path, volume_data)
         print(f"Done.")
 
     def create_widget_real(self, mode_idx: int, time: float) -> Box:
@@ -1077,9 +1092,10 @@ def plot_history(
     history = read_json(f"{model_dir}/{case_name}/epoch_{epochs}/history.json")
     keys = list(history[0].keys())
     for k in keys:
-        if k.lower() != "epochs":
+        if k.lower() != "epoch":
             plt.figure()
             plt.plot([record[k] for record in history])
-            plt.xlabel("Epochs")
+            plt.xlabel("Epoch")
             plt.title(k)
-            plt.savefig(f"{result_dir}/{case_name}/{str.replace(k, "/", "_")}.png")
+            plt.savefig(f"{result_dir}/{case_name}/{str.replace(k, '/', '_')}.png")
+            plt.close()

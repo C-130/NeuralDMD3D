@@ -1,3 +1,4 @@
+import ipyvolume as ipv
 import numpy as np
 import scipy
 import matplotlib.pyplot as plt
@@ -240,7 +241,7 @@ if __name__ == "__main__":
                 ipv_visualizer = NeuralDMDIPVolumeVisualizer(
                     model,
                     time_scale,
-                    render_setting["resolution"],
+                    render_setting["res_ipv"],
                     render_setting["color_map_ipv"]
                 )
                 ipv_visualizer.set_rendering_params(
@@ -253,8 +254,22 @@ if __name__ == "__main__":
                 for i in range(len(mode_idx)):
                     print(f"Sorted mode {i + 1}.", flush=True)
                     for time in run_setting["ipv_times"]:
-                        ipv_visualizer.save_volume_real(int(jax.device_get(mode_idx[i])), time, f"{result_dir}/{full_case_name}/sorted_mode_{i + 1}_t_{str(int(time * 100))}_real.html")
-                        ipv_visualizer.save_volume_imag(int(jax.device_get(mode_idx[i])), time, f"{result_dir}/{full_case_name}/sorted_mode_{i + 1}_t_{str(int(time * 100))}_imag.html")
+                        ipv_visualizer.save_volume_real(
+                            int(jax.device_get(mode_idx[i])), 
+                            time, 
+                            run_setting["ipv_html"],
+                            f"{result_dir}/{full_case_name}/sorted_mode_{i + 1}_t_{str(int(time * 100))}_real.html",
+                            run_setting["ipv_npy"],
+                            f"{result_dir}/{full_case_name}/sorted_mode_{i + 1}_t_{str(int(time * 100))}_real.npy"
+                        )
+                        ipv_visualizer.save_volume_imag(
+                            int(jax.device_get(mode_idx[i])), 
+                            time, 
+                            run_setting["ipv_html"],
+                            f"{result_dir}/{full_case_name}/sorted_mode_{i + 1}_t_{str(int(time * 100))}_imag.html",
+                            run_setting["ipv_npy"],
+                            f"{result_dir}/{full_case_name}/sorted_mode_{i + 1}_t_{str(int(time * 100))}_imag.npy"
+                        )
             plot_exp_eigen(np.array(exp_eigen), "Exp of eigenvalues", f"{result_dir}/{full_case_name}/exp_eigen.png")
             plot_history(model_dir, result_dir, full_case_name, run_setting["epochs"])
 
