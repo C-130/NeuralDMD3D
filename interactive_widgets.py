@@ -329,24 +329,10 @@ class ResultAnalyzer:
 
 
 def mode_explorer(result_analyzer: ResultAnalyzer) -> widgets.VBox:
-    css = widgets.HTML(
-        value="""
-        <style>
-        /* Make the slider track/handle more visible. */
-        .jupyter-widgets .widget-slider .noUi-target {
-            background: #e0e0e0;
-            height: 10px;
-        }
-        .jupyter-widgets .widget-slider .noUi-connect {
-            background: #1976d2;
-        }
-        .jupyter-widgets .widget-slider .noUi-handle {
-            border: 2px solid #1976d2;
-            box-shadow: none;
-        }
-        </style>
-        """
-    )
+    # NOTE: Avoid `widgets.Output` + `display(...)` for ipyvolume figures.
+    # In VS Code notebooks that combo frequently leads to duplicated WebGL renders
+    # ("two volumes per one") and inconsistent shading. Instead, update
+    # `children` on a container widget.
     case_num = result_analyzer.case_num
     sparsity_num = result_analyzer.sparsity_num
     time_slider = widgets.FloatSlider(
@@ -374,33 +360,31 @@ def mode_explorer(result_analyzer: ResultAnalyzer) -> widgets.VBox:
         button_style="primary",
         icon="play"
     )
-    output = widgets.Output(
-        layout=widgets.Layout(
-            width="100%",
-            min_height="500px"
-        )
-    )
-    def on_visualize_clicked(button):
 
+    status = widgets.HTML("<i>Select a mode/time and click Visualize.</i>")
+    viewer = widgets.VBox(
+        [],
+        layout=widgets.Layout(width="100%", min_height="520px"),
+    )
+
+    def on_visualize_clicked(button):
         button.disabled = True
         button.description = "Rendering..."
-
         try:
-            # Read the CURRENT widget values
-            time = time_slider.value
-            sorted_mode_idx = mode_select.value
+            time = float(time_slider.value)
+            sorted_mode_idx = int(mode_select.value)
 
-            # Perform computation
-            output_widget = result_analyzer.create_widgets(sorted_mode_idx, time)
+            # Clear ipyvolume's global state to avoid figure accumulation.
+            try:
+                ipv.clear()
+            except Exception:
+                pass
 
-            # Replace the previous output
-            with output:
-                clear_output(wait=True)
-                display(output_widget)
+            widget = result_analyzer.create_widgets(sorted_mode_idx, time)
+            viewer.children = (widget,)
+            status.value = ""
         except Exception:
-            with output:
-                clear_output(wait=True)
-                traceback.print_exc()
+            viewer.children = (widgets.HTML(f"<pre>{traceback.format_exc()}</pre>"),)
         finally:
             button.disabled = False
             button.description = "Visualize"
@@ -425,7 +409,7 @@ def mode_explorer(result_analyzer: ResultAnalyzer) -> widgets.VBox:
             gap="24px",
         ),
     )
-    ui = widgets.VBox([css, controls, output])
+    ui = widgets.VBox([controls, status, viewer])
     return ui
 
 

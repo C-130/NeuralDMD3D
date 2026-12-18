@@ -18,6 +18,7 @@ try:
 except ImportError:  # pragma: no cover
     from utils import read_json, rad_to_deg, spherical_to_cartesian, cartesian_to_spherical
 import ipyvolume as ipv
+import ipywidgets as widgets
 from ipywidgets import Box
 import os
 import math
@@ -725,13 +726,14 @@ class NeuralDMDIPVolumeVisualizer:
             self._b0, self._b_half = self._model.temporal_b()
         print("Done.", flush=True)
 
-    def render_volume(self, volume_data: np.array) -> None:
+    def render_volume(self, volume_data: np.array) -> ipv.Volume:
         volume_data = np.permute_dims(volume_data, (1, 2, 0))
         volume = ipv.volshow(volume_data, extent=self._extent, tf=self._tf)
         volume.opacity_scale = 0.05
         volume.brightness = 1.25
         ipv.view(rad_to_deg(self.view_phi), 90.0 - rad_to_deg(self.view_theta), self.camera_r)
         ipv.xyzlabel(*self.xyzlabel)
+        return volume
 
     def get_volume_data_real(self, mode_idx: int, time: float) -> np.array:
         eps = jnp.array(1e-6, dtype=jnp.float32)
@@ -783,10 +785,43 @@ class NeuralDMDIPVolumeVisualizer:
         ipv.save(save_path)
 
     def create_widget(self, volume_data: np.array) -> Box:
-        ipv.figure()
-        self.render_volume(volume_data)
-        container = ipv.gcc()
-        return container
+        # Avoid `ipv.gcc()` global container state (can duplicate renders in VS Code).
+        # Instead, return the figure widget plus explicit controls bound to the volume.
+        fig = ipv.figure()
+        volume = self.render_volume(volume_data)
+
+        opacity_slider = widgets.FloatSlider(
+            value=float(volume.opacity_scale),
+            min=0.0,
+            max=0.25,
+            step=0.005,
+            description="Opacity",
+            readout_format=".3f",
+            continuous_update=True,
+            layout=widgets.Layout(width="320px"),
+        )
+        brightness_slider = widgets.FloatSlider(
+            value=float(volume.brightness),
+            min=0.1,
+            max=3.0,
+            step=0.05,
+            description="Brightness",
+            readout_format=".2f",
+            continuous_update=True,
+            layout=widgets.Layout(width="320px"),
+        )
+
+        def _set_opacity(change):
+            volume.opacity_scale = float(change["new"])
+
+        def _set_brightness(change):
+            volume.brightness = float(change["new"])
+
+        opacity_slider.observe(_set_opacity, names="value")
+        brightness_slider.observe(_set_brightness, names="value")
+
+        controls = widgets.HBox([opacity_slider, brightness_slider])
+        return widgets.VBox([controls, fig])
 
     def save_volume_real(self, mode_idx: int, time: float, save_html: bool, html_path: str, save_npy: bool, npy_path: str) -> None:
         print(f"IPV: mode {mode_idx}, time {time}, real.", flush=True)
